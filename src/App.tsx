@@ -4,6 +4,7 @@ import CanvasMenu from './components/CanvasMenu';
 import ConnectionToolbar from './components/ConnectionToolbar';
 import Inspector from './components/Inspector';
 import Palette from './components/Palette';
+import TopbarActions from './components/TopbarActions';
 import { create_connection_tool } from './domain/connection-tool';
 import { create_pipeline_controller } from './domain/pipeline';
 import { create_schema_controller } from './domain/schema';
@@ -62,13 +63,15 @@ export default function App() {
                         <strong>{String(stats().invalid)}</strong> invalid
                     </span>
                 </div>
+
+                <TopbarActions settings={settings} controller={controller} />
             </header>
 
             <main class="workspace">
                 <Canvas controller={controller} tool={connection_tool} settings={settings} />
                 <Palette schema={schemas} />
                 <div class="canvas-sidebar">
-                    <CanvasMenu settings={settings} schema={schemas} controller={controller} />
+                    <CanvasMenu schema={schemas} controller={controller} />
                     <Inspector controller={controller} />
                 </div>
                 <ConnectionToolbar tool={connection_tool} />

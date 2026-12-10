@@ -1,0 +1,130 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { flush } from 'solid-js';
+import { render } from '@solidjs/web';
+import SchemaSettings from './SchemaSettings';
+import { create_schema_controller } from '../domain/schema';
+import { create_pipeline_controller } from '../domain/pipeline';
+
+const disposers: Array<() => void> = [];
+
+function mount() {
+    const schema = create_schema_controller();
+    const controller = create_pipeline_controller(schema.registry);
+    const container = document.createElement('div');
+    document.body.append(container);
+    disposers.push(
+        render(() => <SchemaSettings schema={schema} controller={controller} />, container),
+    );
+    flush();
+
+    return { container, schema, controller };
+}
+
+function button_with_text(container: HTMLElement, label: string): HTMLButtonElement {
+    const button = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+        (candidate) => candidate.textContent?.trim() === label,
+    );
+    if (!button) {
+        throw new Error(`No button labelled ${label}.`);
+    }
+    return button;
+}
+
+afterEach(() => {
+    for (const dispose of disposers.splice(0)) {
+        dispose();
+    }
+    document.body.innerHTML = '';
+});
+
+describe('SchemaSettings', () => {
+    it('shows the active schema and exposes an upload control', () => {
+        const { container } = mount();
+        const file_input = container.querySelector<HTMLInputElement>('input[type="file"]');
+
+        expect(container.textContent).toContain('Object schema');
+        expect(container.textContent).toContain('Default pipeline schema');
+        expect(file_input).not.toBeNull();
+        expect(file_input?.accept).toContain('.yaml');
+        expect(button_with_text(container, 'Load PAL example')).toBeDefined();
+        expect(button_with_text(container, 'Restore default')).toBeDefined();
+    });
+
+    it('loads the bundled PAL schema and updates the canvas', async () => {
+        const { container, schema, controller } = mount();
+
+        expect(controller.add_node('input_stream', { x: 200, y: 200 })).toBeUndefined();
+
+        button_with_text(container, 'Load PAL example').click();
+        flush();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        flush();
+
+        expect(schema.info().name).toBe('PAL search schema');
+        expect(controller.add_node('input_stream', { x: 200, y: 200 })?.object_type.id).toBe(
+            'input_stream',
+        );
+    });
+
+    it('uploads a schema file and drops objects that no longer exist', async () => {
+        const { container, schema, controller } = mount();
+        const old_map = controller.add_node('map', { x: 200, y: 200 })!;
+        flush();
+        const source = controller.add_node('http-source', { x: 0, y: 200 })!;
+        flush();
+        controller.add_link(source.id, old_map.id);
+        flush();
+
+        const file = new File(
+            [
+                `
+name: Uploaded schema
+objects:
+    - type: map
+      name: New Map
+      description: Uploaded map object.
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+`,
+            ],
+            'uploaded.yaml',
+            { type: 'text/yaml' },
+        );
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(input, 'files', { value: [file] });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        flush();
+
+        expect(schema.info().name).toBe('Uploaded schema');
+        expect(controller.nodes()).toHaveLength(1);
+        expect(controller.nodes()[0].object_type.name).toBe('New Map');
+        expect(controller.edges()).toEqual([]);
+        expect(container.textContent).toContain('Canvas updated');
+        expect(container.textContent).toContain('1 object updated');
+        expect(container.textContent).toContain('1 object removed');
+    });
+
+    it('shows a parse error without replacing the library', async () => {
+        const { container, schema } = mount();
+        const before = schema.registry();
+
+        const file = new File(['objects: not-an-array'], 'broken.yaml', {
+            type: 'text/yaml',
+        });
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(input, 'files', { value: [file] });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        flush();
+
+        expect(schema.registry()).toBe(before);
+        expect(container.textContent).toContain('must define an "objects" array');
+    });
+});

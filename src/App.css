@@ -276,6 +276,12 @@ button {
     color: var(--warning);
 }
 
+.topbar__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .button {
     display: inline-flex;
     align-items: center;
@@ -1008,7 +1014,7 @@ body.is-palette-dragging .floating-panel {
     }
 }
 
-/* Right-hand stack keeps the workspace menu above the object inspector. */
+/* Right-hand stack keeps the schema panel above the object inspector. */
 .canvas-sidebar {
     position: absolute;
     top: 18px;
@@ -1050,6 +1056,12 @@ body.is-palette-dragging .floating-panel {
     overflow: hidden;
 }
 
+.canvas-menu .schema-settings {
+    margin-top: 0;
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--border);
+}
+
 .canvas-menu__header {
     display: flex;
     align-items: center;
@@ -1078,17 +1090,6 @@ body.is-palette-dragging .floating-panel {
     font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.canvas-menu__actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    padding: 0 14px 14px;
-}
-
-.canvas-menu__actions .button {
-    width: 100%;
 }
 
 .palette {
@@ -2127,6 +2128,7 @@ body.is-palette-dragging * {
         left: 12px;
         width: auto;
         max-height: 46%;
+        overflow-y: auto;
     }
 
     .connection-toolbar {

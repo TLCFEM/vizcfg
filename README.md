@@ -41,9 +41,11 @@ Vite listens on port `3000` and on all interfaces (`host: true`).
   multi-slot types are highlighted. Dragging uses pointer events rather than
   native HTML5 drag-and-drop, and the floating panels fade out while you drag.
 - **Workspace panel** — top-right and collapsible. Shows the active schema and
-  gathers Settings (theme, snapping, routing, animation, acyclic enforcement,
-  and schema management), Export YAML, Tidy up, and Reset. Tidy up reflows each
-  connected group into columns by graph depth.
+  holds the object-schema controls: upload a schema, load the PAL example, or
+  restore the default.
+- **Topbar actions** — Settings (theme, snapping, horizontal/vertical routing,
+  animated data flow, and acyclic enforcement), plus Export YAML, Tidy up, and
+  Reset. Tidy up reflows each connected group into columns by graph depth.
 - **Inspector** — opens directly below the workspace panel and edits the
   selected object's name and schema-defined fields. Object cards show every
   configured field in a compact grid; hover the issue badge to read the
@@ -127,7 +129,10 @@ src/
 │   ├── NodeCard.tsx         draggable object card with ports
 │   ├── Inspector.tsx        property editor for the selection
 │   ├── PropertyField.tsx    dynamic field controls
-│   ├── SettingsDialog.tsx   workspace, theme, and schema controls
+│   ├── CanvasMenu.tsx       collapsible top-right schema panel
+│   ├── SchemaSettings.tsx   object-schema upload and restore controls
+│   ├── TopbarActions.tsx    Settings, export, tidy, and reset buttons
+│   ├── SettingsDialog.tsx   workspace and theme settings
 │   ├── ExportDialog.tsx     YAML export dialog
 │   ├── ConnectionToolbar.tsx
 │   ├── ark-ui.ts            typed Ark UI facade

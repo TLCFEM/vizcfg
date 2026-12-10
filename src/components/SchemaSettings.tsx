@@ -26,6 +26,7 @@ function read_file(file: File): Promise<string> {
 /** Object-schema controls shown in the top-right workspace panel. */
 export default function SchemaSettings(props: SchemaSettingsProps) {
     const [canvas_note, set_canvas_note] = createSignal('');
+    let file_input: HTMLInputElement | undefined;
 
     function apply_to_canvas(registry?: ObjectTypeRegistry): void {
         if (!props.controller) {
@@ -63,6 +64,19 @@ export default function SchemaSettings(props: SchemaSettingsProps) {
         apply_result(load(props.schema));
     }
 
+    function handle_schema_choice(event: Event): void {
+        const select = event.currentTarget as HTMLSelectElement;
+        const choice = select.value;
+        select.value = '';
+
+        if (choice === 'pal') {
+            run_schema_load((controller) => controller.load_pal_example());
+        } else if (choice === 'custom') {
+            set_canvas_note('');
+            file_input?.click();
+        }
+    }
+
     async function handle_schema_file(event: Event): Promise<void> {
         const input = event.currentTarget as HTMLInputElement;
         const file = input.files?.[0];
@@ -91,39 +105,42 @@ export default function SchemaSettings(props: SchemaSettingsProps) {
                 <h3 class="settings-section__title" id="settings-schema-title">
                     Object schema
                 </h3>
-            </div>
-
-            <p class="settings-row__hint">
-                Upload a YAML or JSON schema to replace the object library. Objects already on the
-                canvas are rebound when their type id is still declared; objects with unknown types
-                are removed.
-            </p>
-
-            <div class="settings-schema__actions">
-                <label class="button settings-schema__upload">
-                    <input
-                        class="visually-hidden"
-                        type="file"
-                        accept=".yaml,.yml,.json,application/json,application/x-yaml,text/yaml"
-                        onChange={handle_schema_file}
-                    />
-                    ⇪ Upload schema
-                </label>
                 <button
                     type="button"
-                    class="button"
-                    onClick={() => run_schema_load((controller) => controller.load_pal_example())}
-                >
-                    Load PAL example
-                </button>
-                <button
-                    type="button"
-                    class="button settings-schema__restore"
+                    class="settings-schema__restore"
+                    title="Restore the bundled default schema"
                     onClick={() => run_schema_load((controller) => controller.load_default())}
                 >
                     Restore default
                 </button>
             </div>
+
+            <p class="settings-row__hint">
+                Load a YAML or JSON schema to replace the object library. Objects already on the
+                canvas are rebound when their type id is still declared; objects with unknown types
+                are removed.
+            </p>
+
+            <label class="settings-schema__load">
+                <span class="settings-schema__load-label">Load schema</span>
+                <select
+                    class="settings-schema__select"
+                    aria-label="Load schema"
+                    onChange={handle_schema_choice}
+                >
+                    <option value="">Choose a source…</option>
+                    <option value="pal">PAL example</option>
+                    <option value="custom">Custom file…</option>
+                </select>
+            </label>
+
+            <input
+                ref={file_input}
+                class="visually-hidden"
+                type="file"
+                accept=".yaml,.yml,.json,application/json,application/x-yaml,text/yaml"
+                onChange={handle_schema_file}
+            />
 
             <div class="settings-schema__source">
                 <span class="settings-section__meta">Source: {props.schema.info().source}</span>

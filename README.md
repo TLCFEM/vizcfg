@@ -41,8 +41,9 @@ Vite listens on port `3000` and on all interfaces (`host: true`).
   multi-slot types are highlighted. Dragging uses pointer events rather than
   native HTML5 drag-and-drop, and the floating panels fade out while you drag.
 - **Workspace panel** — top-right and collapsible. Groups the pipeline actions
-  (Export YAML, Tidy up, Reset) with the object-schema controls: upload a
-  schema, load the PAL example, or restore the default.
+  (Export YAML, Tidy up, Reset) with the object-schema controls: load the PAL
+  example, upload a custom YAML/JSON file from the device, or restore the
+  bundled default.
 - **Settings** — topbar button for theme, snapping, horizontal/vertical
   routing, animated data flow, and acyclic enforcement.
 - **Inspector** — opens directly below the workspace panel and edits the

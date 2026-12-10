@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import SchemaSettings from './SchemaSettings';
@@ -30,6 +30,10 @@ function button_with_text(container: HTMLElement, label: string): HTMLButtonElem
     return button;
 }
 
+function schema_select(container: HTMLElement): HTMLSelectElement {
+    return container.querySelector<HTMLSelectElement>('.settings-schema__select')!;
+}
+
 afterEach(() => {
     for (const dispose of disposers.splice(0)) {
         dispose();
@@ -38,32 +42,53 @@ afterEach(() => {
 });
 
 describe('SchemaSettings', () => {
-    it('shows the active schema and exposes an upload control', () => {
+    it('shows the active schema and offers schema sources', () => {
         const { container } = mount();
         const file_input = container.querySelector<HTMLInputElement>('input[type="file"]');
+        const select = schema_select(container);
 
         expect(container.textContent).toContain('Object schema');
         expect(container.textContent).toContain('Default pipeline schema');
+        expect(container.textContent).toContain('Load schema');
+        expect([...select.options].map((option) => option.value)).toEqual(['', 'pal', 'custom']);
+        expect(select.textContent).toContain('PAL example');
+        expect(select.textContent).toContain('Custom file');
         expect(file_input).not.toBeNull();
         expect(file_input?.accept).toContain('.yaml');
-        expect(button_with_text(container, 'Load PAL example')).toBeDefined();
         expect(button_with_text(container, 'Restore default')).toBeDefined();
     });
 
-    it('loads the bundled PAL schema and updates the canvas', async () => {
+    it('loads the bundled PAL schema when chosen from the dropdown', async () => {
         const { container, schema, controller } = mount();
 
         expect(controller.add_node('input_stream', { x: 200, y: 200 })).toBeUndefined();
 
-        button_with_text(container, 'Load PAL example').click();
+        const select = schema_select(container);
+        select.value = 'pal';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
         flush();
         await new Promise((resolve) => setTimeout(resolve, 10));
         flush();
 
+        expect(select.value).toBe('');
         expect(schema.info().name).toBe('PAL search schema');
         expect(controller.add_node('input_stream', { x: 200, y: 200 })?.object_type.id).toBe(
             'input_stream',
         );
+    });
+
+    it('opens the device file picker for a custom schema', () => {
+        const { container } = mount();
+        const select = schema_select(container);
+        const file_input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+        const open_picker = vi.spyOn(file_input, 'click').mockImplementation(() => {});
+
+        select.value = 'custom';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        flush();
+
+        expect(open_picker).toHaveBeenCalledTimes(1);
+        expect(select.value).toBe('');
     });
 
     it('uploads a schema file and drops objects that no longer exist', async () => {

@@ -49,7 +49,10 @@ interface PanState {
 
 export default function Canvas(props: CanvasProps) {
     let surface_ref: HTMLDivElement | undefined;
+    let cancel_zone_ref: HTMLDivElement | undefined;
     const [drop_active, set_drop_active] = createSignal(false);
+    const [drag_active, set_drag_active] = createSignal(false);
+    const [cancel_hover, set_cancel_hover] = createSignal(false);
     const [scale, set_scale] = createSignal(1);
     const [pan, set_pan] = createSignal<Point>({ x: 0, y: 0 });
     const [panning, set_panning] = createSignal(false);
@@ -206,7 +209,15 @@ export default function Canvas(props: CanvasProps) {
     });
 
     function pointer_inside_surface(client_x: number, client_y: number): boolean {
-        const rect = surface_ref?.getBoundingClientRect();
+        return pointer_inside_element(surface_ref, client_x, client_y);
+    }
+
+    function pointer_inside_element(
+        element: HTMLElement | undefined,
+        client_x: number,
+        client_y: number,
+    ): boolean {
+        const rect = element?.getBoundingClientRect();
         if (!rect) {
             return false;
         }
@@ -225,16 +236,31 @@ export default function Canvas(props: CanvasProps) {
             return;
         }
 
-        set_drop_active(pointer_inside_surface(detail.client_x, detail.client_y));
+        const over_cancel = pointer_inside_element(
+            cancel_zone_ref,
+            detail.client_x,
+            detail.client_y,
+        );
+
+        set_drag_active(true);
+        set_cancel_hover(over_cancel);
+        set_drop_active(!over_cancel && pointer_inside_surface(detail.client_x, detail.client_y));
     }
 
     function handle_palette_drag_end(event: Event): void {
         const detail = (event as CustomEvent<PaletteDragDetail>).detail;
+        const over_cancel = detail
+            ? pointer_inside_element(cancel_zone_ref, detail.client_x, detail.client_y)
+            : false;
+
+        set_drag_active(false);
+        set_cancel_hover(false);
         set_drop_active(false);
 
         if (
             !detail ||
             detail.cancelled ||
+            over_cancel ||
             !pointer_inside_surface(detail.client_x, detail.client_y)
         ) {
             return;
@@ -502,6 +528,22 @@ export default function Canvas(props: CanvasProps) {
             <Show when={drop_active()}>
                 <div class="canvas-drop-overlay">
                     <span>Release to place object</span>
+                </div>
+            </Show>
+
+            <Show when={drag_active()}>
+                <div
+                    ref={cancel_zone_ref}
+                    class={['canvas-cancel-zone', { 'is-active': cancel_hover() }]}
+                    aria-hidden="true"
+                >
+                    <span class="canvas-cancel-zone__icon">×</span>
+                    <span class="canvas-cancel-zone__copy">
+                        <strong>
+                            {cancel_hover() ? 'Release to cancel' : 'Drop here to cancel'}
+                        </strong>
+                        <span>Do not add this object</span>
+                    </span>
                 </div>
             </Show>
         </div>

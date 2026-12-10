@@ -597,6 +597,70 @@ button {
     pointer-events: none;
 }
 
+/* Shown only while an object is dragged out of the palette. Releasing the
+ * pointer here discards the pending object instead of placing it. */
+.canvas-cancel-zone {
+    position: absolute;
+    left: 18px;
+    bottom: 18px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px dashed rgba(251, 113, 133, 0.5);
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--panel-solid) 88%, transparent);
+    box-shadow: var(--shadow-node);
+    color: var(--danger-text);
+    pointer-events: none;
+    transition:
+        border-color 120ms ease,
+        background 120ms ease,
+        box-shadow 120ms ease,
+        transform 120ms ease;
+}
+
+.canvas-cancel-zone.is-active {
+    border-style: solid;
+    border-color: rgba(251, 113, 133, 0.8);
+    background: color-mix(in srgb, var(--panel-solid) 72%, rgba(251, 113, 133, 0.28));
+    box-shadow:
+        var(--shadow-node),
+        0 0 0 4px rgba(251, 113, 133, 0.12);
+    transform: scale(1.03);
+}
+
+.canvas-cancel-zone__icon {
+    display: grid;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border: 1px solid rgba(251, 113, 133, 0.42);
+    border-radius: 50%;
+    background: rgba(251, 113, 133, 0.1);
+    font-size: 18px;
+    line-height: 1;
+}
+
+.canvas-cancel-zone__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.canvas-cancel-zone__copy strong {
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.canvas-cancel-zone__copy span {
+    color: var(--text-muted);
+    font-size: 10px;
+}
+
 .node-card {
     position: absolute;
     width: 228px;
@@ -838,12 +902,12 @@ button {
     white-space: nowrap;
 }
 
-/* Every configured field, packed into two small columns. The grid scrolls if a
- * schema declares more fields than the card can show at once. */
+/* Every configured field in a single column. The list scrolls if a schema
+ * declares more fields than the card can show at once. */
 .node-card__params {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 3px 10px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
     max-height: 70px;
     margin-top: 7px;
     overflow-y: auto;

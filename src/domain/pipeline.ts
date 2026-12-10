@@ -5,6 +5,7 @@ import {
     auto_connect,
     deduplicate_edges,
     edge_id,
+    find_cycles,
     make_room_for_node,
     PIPELINE_NODE_HEIGHT,
     PIPELINE_NODE_WIDTH,
@@ -21,6 +22,29 @@ export interface LinkCount {
     output: number;
 }
 
+export interface SchemaUpdate {
+    /** Existing nodes that were rebound to a new definition with the same type id. */
+    updated: number;
+    /** Nodes removed because the loaded schema no longer declares their type. */
+    removed: number;
+    /** Links removed because one of their endpoints disappeared. */
+    edges_removed: number;
+}
+
+/**
+ * The controller can be handed a registry directly (tests and embedders) or an
+ * accessor, which lets the schema dialog swap the active registry at runtime.
+ */
+export type RegistrySource = ObjectTypeRegistry | (() => ObjectTypeRegistry);
+
+export interface PipelineControllerOptions {
+    /**
+     * Evaluated reactively. When it returns false, feedback loops are allowed
+     * and existing cycles are not highlighted.
+     */
+    enforce_acyclic?: () => boolean;
+}
+
 export interface PipelineController {
     nodes: () => PipelineNode[];
     edges: () => Edge[];
@@ -30,6 +54,9 @@ export interface PipelineController {
     stats: () => { nodes: number; links: number; invalid: number };
     link_counts: () => Map<string, LinkCount>;
     invalid_node_ids: () => Set<string>;
+    invalid_edge_ids: () => Set<string>;
+    cycle_node_ids: () => Set<string>;
+    cycle_edge_ids: () => Set<string>;
     node_issues: (id: string) => PropertyIssue[];
     node_by_id: (id: string) => PipelineNode | undefined;
     select_node: (id: string | null) => void;
@@ -44,11 +71,15 @@ export interface PipelineController {
     tidy_up: () => void;
     reset: () => void;
     export_config: () => PipelineConfig;
+    apply_schema: (registry?: ObjectTypeRegistry) => SchemaUpdate;
 }
 
 export function create_pipeline_controller(
-    registry: ObjectTypeRegistry = object_type_registry,
+    registry: RegistrySource = object_type_registry,
+    options: PipelineControllerOptions = {},
 ): PipelineController {
+    const get_registry = typeof registry === 'function' ? registry : () => registry;
+    const enforce_acyclic = options.enforce_acyclic ?? (() => true);
     const [nodes, set_nodes] = createSignal<PipelineNode[]>([]);
     const [edges, set_edges] = createSignal<Edge[]>([]);
     const [selected_id, set_selected_id] = createSignal<string | null>(null);
@@ -78,7 +109,7 @@ export function create_pipeline_controller(
         return counts;
     });
 
-    function node_issues(id: string): PropertyIssue[] {
+    function validation_issues(id: string): PropertyIssue[] {
         const node = node_by_id(id);
         if (!node) {
             return [];
@@ -87,14 +118,59 @@ export function create_pipeline_controller(
         return node.issues_for_links(counts.input, counts.output);
     }
 
-    const invalid_node_ids = createMemo(
+    const cycle_membership = createMemo(() =>
+        enforce_acyclic()
+            ? find_cycles(edges())
+            : { nodes: new Set<string>(), edges: new Set<string>() },
+    );
+
+    const cycle_node_ids = createMemo(() => {
+        const rendered = new Set(
+            nodes()
+                .filter((node) => !node.is_builtin)
+                .map((node) => node.id),
+        );
+        return new Set([...cycle_membership().nodes].filter((id) => rendered.has(id)));
+    });
+
+    const cycle_edge_ids = createMemo(() => cycle_membership().edges);
+
+    function node_issues(id: string): PropertyIssue[] {
+        const issues = validation_issues(id);
+        if (cycle_node_ids().has(id)) {
+            issues.push({
+                key: 'cycle',
+                message: 'Part of a cycle — remove one of the links to make the graph acyclic.',
+            });
+        }
+        return issues;
+    }
+
+    const issue_node_ids = createMemo(
         () =>
             new Set(
                 nodes()
-                    .filter((node) => !node.is_builtin && node_issues(node.id).length > 0)
+                    .filter((node) => !node.is_builtin && validation_issues(node.id).length > 0)
                     .map((node) => node.id),
             ),
     );
+
+    const invalid_node_ids = createMemo(() => new Set([...issue_node_ids(), ...cycle_node_ids()]));
+
+    const invalid_edge_ids = createMemo(() => {
+        const ids = new Set(cycle_edge_ids());
+        const issue_ids = issue_node_ids();
+
+        if (issue_ids.size > 0) {
+            for (const edge of edges()) {
+                if (issue_ids.has(edge.from) || issue_ids.has(edge.to)) {
+                    ids.add(edge.id);
+                }
+            }
+        }
+
+        return ids;
+    });
 
     const stats = createMemo(() => {
         const current_nodes = nodes();
@@ -106,7 +182,7 @@ export function create_pipeline_controller(
     });
 
     function next_label(type_id: string): string {
-        const object_type = registry.require(type_id);
+        const object_type = get_registry().require(type_id);
         const count = nodes().filter((node) => node.object_type.id === type_id).length + 1;
         return `${object_type.name} ${count}`;
     }
@@ -116,7 +192,7 @@ export function create_pipeline_controller(
     }
 
     function add_node(type_id: string, center: NodePosition): PipelineNode | undefined {
-        const object_type = registry.get(type_id);
+        const object_type = get_registry().get(type_id);
         if (!object_type || object_type.is_builtin) {
             return undefined;
         }
@@ -182,7 +258,9 @@ export function create_pipeline_controller(
     }
 
     function add_link(from_id: string, to_id: string): ConnectionValidation {
-        const validation = validate_connection(nodes(), edges(), from_id, to_id);
+        const validation = validate_connection(nodes(), edges(), from_id, to_id, {
+            enforce_acyclic: enforce_acyclic(),
+        });
         if (!validation.ok) {
             return validation;
         }
@@ -219,6 +297,51 @@ export function create_pipeline_controller(
         return generate_config(pipeline_name(), nodes(), deduplicate_edges(edges()));
     }
 
+    /**
+     * Reconcile the canvas with the active registry after a schema load.
+     * Instances whose type id still exists are rebound to the new definition so
+     * the palette, inspector, and export all use the uploaded schema. Instances
+     * whose type disappeared are removed together with their links.
+     */
+    function apply_schema(registry_override?: ObjectTypeRegistry): SchemaUpdate {
+        const active = registry_override ?? get_registry();
+        const next_nodes: PipelineNode[] = [];
+        let updated = 0;
+        let removed = 0;
+
+        for (const node of nodes()) {
+            const object_type = active.get(node.object_type.id);
+            if (!object_type) {
+                removed += 1;
+                continue;
+            }
+            if (object_type === node.object_type) {
+                next_nodes.push(node);
+                continue;
+            }
+            next_nodes.push(node.with_object_type(object_type));
+            updated += 1;
+        }
+
+        const next_ids = new Set(next_nodes.map((node) => node.id));
+        const current_edges = edges();
+        const next_edges = current_edges.filter(
+            (edge) => next_ids.has(edge.from) && next_ids.has(edge.to),
+        );
+
+        set_nodes(next_nodes);
+        set_edges(next_edges);
+        if (selected_id() && !next_ids.has(selected_id()!)) {
+            set_selected_id(null);
+        }
+
+        return {
+            updated,
+            removed,
+            edges_removed: current_edges.length - next_edges.length,
+        };
+    }
+
     return {
         nodes,
         edges,
@@ -228,6 +351,9 @@ export function create_pipeline_controller(
         stats,
         link_counts,
         invalid_node_ids,
+        invalid_edge_ids,
+        cycle_node_ids,
+        cycle_edge_ids,
         node_issues,
         node_by_id,
         select_node,
@@ -242,5 +368,6 @@ export function create_pipeline_controller(
         tidy_up,
         reset,
         export_config,
+        apply_schema,
     };
 }

@@ -1,0 +1,1095 @@
+# PAL search schema (subset).
+#
+# This is a hand-curated subset of the PAL search configuration. Each object is
+# complete, but the library deliberately does not model every PAL option. Load
+# it from Settings → Object schema → "Load PAL example", or upload the file as a
+# schema. The resulting objects can be wired into a pipeline resembling
+# peasoup2/examples/pal_search_cuda_libdedisp.yaml.
+version: 1
+name: PAL search schema
+objects:
+    - type: input_stream
+      name: Input Stream
+      description: Read PSRFITS or filterbank observations and stream blocks into the dedispersion pipeline.
+      icon: ⇣
+      color: '#38bdf8'
+      inputs:
+          min: 0
+          max: 0
+      outputs:
+          min: 0
+          max: 1
+      required:
+          - name: block_size
+            label: Block size
+            type: number
+            default: 524288
+            min: 1024
+            step: 1024
+            description: Number of time samples read per block.
+          - name: format
+            label: Input format
+            type: select
+            default: auto
+            options: [auto, psrfits, filterbank]
+      optional:
+          - name: apply_scloffs
+            label: Apply scloffs
+            type: boolean
+            default: true
+          - name: apply_channel_weights
+            label: Apply channel weights
+            type: boolean
+            default: true
+          - name: file_glob
+            label: File glob
+            type: string
+            default: './*.fits'
+            description: Observation files consumed by the stream.
+
+    - type: search_orchestrator
+      name: Search Orchestrator
+      description: Segment the observation and fan dedispersed trials into the configured search pipelines.
+      icon: ◈
+      color: '#8b5cf6'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 3
+      required:
+          - name: allow_incomplete_segments
+            label: Allow incomplete segments
+            type: boolean
+            default: true
+          - name: minimum_samples
+            label: Minimum samples
+            type: number
+            default: 262144
+            min: 0
+            step: 1024
+      optional:
+          - name: keep_harmonic_clusters
+            label: Keep harmonic clusters
+            type: boolean
+            default: false
+          - name: segment_list
+            label: Segment list
+            type: json
+            default: '[{"start_fraction":0.0,"end_fraction":0.5},{"start_fraction":0.5,"end_fraction":1.0}]'
+            description: Explicit start/end fractions, samples, or times per segment.
+          - name: segment_ranges
+            label: Segment ranges
+            type: json
+            default: '[]'
+            description: Range-based segmentation (length and overlap).
+
+    - type: dedispersion_plan
+      name: Dedispersion Plan
+      description: Describe the coherent and incoherent DM trial grid.
+      icon: ⋮
+      color: '#0ea5e9'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: generator
+            label: Plan generator
+            type: select
+            default: manual
+            options: [manual, peasoup_acceleration, cuda, explicit]
+      optional:
+          - name: groups
+            label: DM groups
+            type: json
+            default: '[{"dm_coherent":0.0,"incoherent_groups":[{"downsample":1,"dm_range":{"start":0.0,"end":100.0,"step":0.5}}]}]'
+          - name: dm_start
+            label: DM start
+            type: number
+            default: 0.0
+            min: 0
+            step: 0.1
+          - name: dm_end
+            label: DM end
+            type: number
+            default: 100.0
+            min: 0
+            step: 0.1
+          - name: dm_step
+            label: DM step
+            type: number
+            default: 0.5
+            min: 0.0001
+            step: 0.1
+          - name: downsample
+            label: Incoherent downsample
+            type: number
+            default: 1
+            min: 1
+            step: 1
+
+    - type: injector
+      name: Injector
+      description: Inject known pulsars or noise into the input stream for end-to-end tests.
+      icon: ✚
+      color: '#a78bfa'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_injector
+            options: [cpu_injector, cuda_injector]
+          - name: seed
+            label: Random seed
+            type: number
+            default: 1304
+            min: 0
+            step: 1
+      optional:
+          - name: generate_noise
+            label: Generate noise
+            type: boolean
+            default: true
+          - name: noise_mean
+            label: Noise mean
+            type: number
+            default: 127.0
+            step: 0.1
+          - name: noise_stddev
+            label: Noise stddev
+            type: number
+            default: 7.0
+            min: 0
+            step: 0.1
+          - name: pulsars
+            label: Pulsars
+            type: json
+            default: '[{"F":[43.47826086956522],"dm":20.0,"snr":40.0,"duty_cycle":0.01}]'
+            description: Array of injected pulsar descriptions.
+
+    - type: bandflip
+      name: Bandflip
+      description: Flip the frequency axis before dedispersion.
+      icon: ⇅
+      color: '#22d3ee'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_bandflip
+            options: [cpu_bandflip, cuda_bandflip]
+          - name: target_order
+            label: Target order
+            type: select
+            default: descending
+            options: [ascending, descending]
+      optional:
+          - name: eigenvalue_threshold
+            label: Eigenvalue threshold
+            type: number
+            default: 2.0
+            min: 0
+            step: 0.1
+
+    - type: rfi_mitigation
+      name: RFI Mitigation
+      description: Run a chain of RFI transforms over each block.
+      icon: ◇
+      color: '#f59e0b'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 2
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_rfi_chain
+            options: [cpu_rfi_chain, cpu_zero, cpu_kadane, cpu_skz, cuda_eigenclip]
+      optional:
+          - name: chain
+            label: RFI chain
+            type: json
+            default: '[{"type":"cuda_eigenclip","block_size":256,"eigenvalue_threshold":2.0},{"type":"cpu_kadane","mode":"both","threshold_freq":8.0,"threshold_time":4.0},{"type":"cpu_skz","threshold_sigma":2.0},{"type":"cpu_zero","mode":"zdot"}]'
+            description: Ordered list of RFI transform descriptors.
+          - name: mode
+            label: Zeroing mode
+            type: select
+            default: zdot
+            options: [zdot, ztime, both]
+          - name: threshold_freq
+            label: Frequency threshold
+            type: number
+            default: 8.0
+            min: 0
+            step: 0.1
+          - name: threshold_time
+            label: Time threshold
+            type: number
+            default: 4.0
+            min: 0
+            step: 0.1
+          - name: threshold_sigma
+            label: SKZ sigma threshold
+            type: number
+            default: 2.0
+            min: 0
+            step: 0.1
+
+    - type: file_writer
+      name: File Writer
+      description: Write cleaned or dedispersed time-frequency blocks to disk.
+      icon: ▥
+      color: '#f43f5e'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: output_directory
+            label: Output directory
+            type: string
+            default: '/TestData/Cleaned/'
+          - name: nbits
+            label: Bits per sample
+            type: number
+            default: 8
+            min: 1
+            max: 32
+            step: 1
+      optional:
+          - name: max_spectra_per_file
+            label: Max spectra per file
+            type: number
+            default: 268435456
+            min: 1
+            step: 1
+          - name: sigma_range
+            label: Quantisation sigma range
+            type: number
+            default: 15.0
+            min: 0
+            step: 0.5
+          - name: stats_mode
+            label: Stats mode
+            type: select
+            default: FirstBlock
+            options: [FirstBlock, EachBlock]
+          - name: output_format
+            label: Output format
+            type: select
+            default: sigproc
+            options: [sigproc, psrfits, hdf5]
+
+    - type: dedispersion
+      name: Dedispersion
+      description: Dedisperse the input stream into DM trials.
+      icon: ⇉
+      color: '#06b6d4'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: libdedisp_dedisp
+            options: [libdedisp_dedisp, cpu_dedisp, cuda_dedisp]
+          - name: streaming
+            label: Streaming
+            type: boolean
+            default: true
+      optional:
+          - name: dm_start
+            label: DM start
+            type: number
+            default: 0.0
+            min: 0
+            step: 0.1
+          - name: dm_end
+            label: DM end
+            type: number
+            default: 100.0
+            min: 0
+            step: 0.1
+          - name: dm_step
+            label: DM step
+            type: number
+            default: 0.5
+            min: 0.0001
+            step: 0.1
+          - name: chunk_size
+            label: Chunk size
+            type: number
+            default: 1024
+            min: 1
+            step: 1
+
+    - type: dm_trial_aggregator
+      name: DM Trial Aggregator
+      description: Store dedispersed DM trials for one or more search pipelines.
+      icon: ▦
+      color: '#fb7185'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: store_type
+            label: Store type
+            type: select
+            default: ram
+            options: [ram, mmap, binary_file]
+      optional:
+          - name: path
+            label: Store path
+            type: string
+            default: './dm_trials.dat'
+          - name: ram_budget_mb
+            label: RAM budget (MB)
+            type: number
+            default: 4096
+            min: 1
+            step: 128
+
+    - type: tdr_pipeline
+      name: TDR Search Pipeline
+      description: Time-domain acceleration search over dedispersed trials.
+      icon: ⏱
+      color: '#3b82f6'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: backend
+            label: Backend
+            type: select
+            default: cuda
+            options: [cpu, cuda]
+          - name: dm_batch_size
+            label: DM batch size
+            type: number
+            default: 32
+            min: 1
+            step: 1
+      optional:
+          - name: resampling_batch_size
+            label: Resampling batch size
+            type: number
+            default: 0
+            min: 0
+            step: 1
+          - name: debug_stage_digests
+            label: Debug stage digests
+            type: boolean
+            default: false
+          - name: keep_harmonic_clusters
+            label: Keep harmonic clusters
+            type: boolean
+            default: false
+
+    - type: fft
+      name: FFT
+      description: Transform each trial to the Fourier domain.
+      icon: ∿
+      color: '#60a5fa'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cufft
+            options: [fftw, cufft]
+      optional:
+          - name: normalize
+            label: Normalise output
+            type: boolean
+            default: false
+
+    - type: deredden
+      name: Deredden
+      description: Suppress red noise and low-frequency leakage in the spectrum.
+      icon: ◑
+      color: '#818cf8'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cuda_deredd
+            options: [cpu_deredd, cuda_deredd]
+      optional:
+          - name: boundary_5_freq
+            label: 5% boundary frequency
+            type: number
+            default: 0.05
+            min: 0
+            max: 1
+            step: 0.01
+          - name: boundary_25_freq
+            label: 25% boundary frequency
+            type: number
+            default: 1.0
+            min: 0
+            max: 1
+            step: 0.01
+
+    - type: resampler
+      name: Resampler
+      description: Resample the Fourier spectrum to each acceleration trial.
+      icon: ⇋
+      color: '#a78bfa'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cuda_resampler
+            options: [cpu_resampler, cuda_resampler]
+          - name: interpolation
+            label: Interpolation
+            type: select
+            default: nearest
+            options: [nearest, linear, cubic]
+      optional:
+          - name: frames
+            label: Resampling frames
+            type: json
+            default: '["a,0.0","a,1.0","a,-1.0"]'
+
+    - type: resampling_plan
+      name: Resampling Plan
+      description: Accelerations and tolerances used by the resampler.
+      icon: ⌁
+      color: '#c084fc'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: generator
+            label: Generator
+            type: select
+            default: peasoup_acceleration
+            options: [peasoup_acceleration, manual]
+          - name: acc_lo
+            label: Acceleration low
+            type: number
+            default: -100.0
+            step: 0.1
+          - name: acc_hi
+            label: Acceleration high
+            type: number
+            default: 100.0
+            step: 0.1
+      optional:
+          - name: tol
+            label: Tolerance
+            type: number
+            default: 1.1
+            min: 0.1
+            step: 0.05
+          - name: pulse_width
+            label: Pulse width (s)
+            type: number
+            default: 0.001
+            min: 0
+            step: 0.001
+
+    - type: spectrum_former
+      name: Spectrum Former
+      description: Combine Fourier harmonics into a search spectrum.
+      icon: ≋
+      color: '#38bdf8'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cuda_spectrum_former
+            options: [cpu_spectrum_former, cuda_spectrum_former]
+          - name: mode
+            label: Mode
+            type: select
+            default: max
+            options: [max, interbin, sum]
+
+    - type: harmonic_sum
+      name: Harmonic Sum
+      description: Sum harmonics to improve sensitivity to narrow pulses.
+      icon: Σ
+      color: '#22d3ee'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cuda_hsum_brute_force
+            options: [cpu_hsum, cuda_hsum_brute_force]
+          - name: nh
+            label: Harmonics
+            type: number
+            default: 4
+            min: 1
+            max: 64
+            step: 1
+
+    - type: peak_finder
+      name: Peak Finder
+      description: Detect candidate peaks in the search spectrum.
+      icon: ▲
+      color: '#fbbf24'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cuda_peak_finder
+            options: [cpu_peak_finder, cuda_peak_finder]
+          - name: dc_skip
+            label: DC skip
+            type: number
+            default: 10
+            min: 0
+            step: 1
+      optional:
+          - name: cache_granularity
+            label: Cache granularity
+            type: select
+            default: per_hfold_dm
+            options: [per_hfold_dm, per_hfold_dm_frame]
+          - name: cache_max_recalculation_dm
+            label: Cache recalculation DM
+            type: number
+            default: 10.0
+            min: 0
+            step: 0.1
+          - name: threshold_strategy
+            label: Threshold strategy
+            type: select
+            default: gamma_far
+            options: [fixed, gamma_far, adaptive]
+          - name: threshold_value
+            label: Fixed threshold
+            type: number
+            default: 6.5
+            min: 0
+            step: 0.1
+          - name: target_far
+            label: Target false-alarm rate
+            type: number
+            default: 1.0e-9
+            min: 0
+            step: 1.0e-10
+          - name: low_clip
+            label: Low clip
+            type: number
+            default: 0.0
+            step: 0.1
+          - name: high_clip
+            label: High clip
+            type: number
+            default: 100.0
+            step: 0.1
+          - name: threshold_skip_low_freq_fraction
+            label: Skip low frequency fraction
+            type: number
+            default: 0.8
+            min: 0
+            max: 1
+            step: 0.01
+
+    - type: harmonic_fold_distiller
+      name: Harmonic Fold Distiller
+      description: Fold and cluster candidates across harmonics.
+      icon: ⊛
+      color: '#f472b6'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_harmonic_fold_distiller
+            options: [cpu_harmonic_fold_distiller, cuda_harmonic_fold_distiller]
+          - name: bin_merge_radius
+            label: Bin merge radius
+            type: number
+            default: 2
+            min: 0
+            step: 1
+          - name: kmax
+            label: Max harmonic
+            type: number
+            default: 32
+            min: 1
+            step: 1
+
+    - type: dm_resamp_distiller
+      name: DM Resample Distiller
+      description: Merge candidates that are consistent under DM and frequency tolerance.
+      icon: ⊘
+      color: '#e879f9'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_dm_resamp_distiller
+            options: [cpu_dm_resamp_distiller, cuda_dm_resamp_distiller]
+          - name: dm_tolerance_pc_cm3
+            label: DM tolerance (pc cm⁻³)
+            type: number
+            default: 400.0
+            min: 0
+            step: 0.1
+      optional:
+          - name: freq_tolerance_hz
+            label: Frequency tolerance (Hz)
+            type: number
+            default: 0.5
+            min: 0
+            step: 0.1
+          - name: min_samples
+            label: Minimum samples
+            type: number
+            default: 1
+            min: 1
+            step: 1
+          - name: kmax_harmonic
+            label: Max harmonic
+            type: number
+            default: 64
+            min: 1
+            step: 1
+
+    - type: ffa_pipeline
+      name: FFA Search Pipeline
+      description: Fast-folding search over the dedispersed stream.
+      icon: ⟳
+      color: '#34d399'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: backend
+            label: Backend
+            type: select
+            default: cpu
+            options: [cpu, cuda]
+          - name: dm_batch_size
+            label: DM batch size
+            type: number
+            default: 1
+            min: 1
+            step: 1
+
+    - type: ffa_whitening
+      name: FFA Whitening
+      description: Whiten the time series before the FFA transform.
+      icon: ◌
+      color: '#4ade80'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_ffa_whitening
+            options: [cpu_ffa_whitening, cuda_ffa_whitening]
+          - name: scrunch_levels
+            label: Scrunch levels
+            type: number
+            default: 3
+            min: 1
+            step: 1
+      optional:
+          - name: normalize_variance
+            label: Normalise variance
+            type: boolean
+            default: true
+
+    - type: ffa
+      name: FFA Transform
+      description: Fold the stream over a range of trial periods.
+      icon: ⟲
+      color: '#22c55e'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_ffa
+            options: [cpu_ffa, cuda_ffa]
+          - name: period_min
+            label: Minimum period (s)
+            type: number
+            default: 0.5
+            min: 0.0001
+            step: 0.01
+          - name: period_max
+            label: Maximum period (s)
+            type: number
+            default: 10.0
+            min: 0.0001
+            step: 0.1
+      optional:
+          - name: n_bins_min
+            label: Minimum profile bins
+            type: number
+            default: 48
+            min: 1
+            step: 1
+          - name: n_bins_max
+            label: Maximum profile bins
+            type: number
+            default: 64
+            min: 1
+            step: 1
+          - name: max_prime_factor
+            label: Maximum prime factor
+            type: number
+            default: 7
+            min: 1
+            step: 1
+
+    - type: ffa_peak_finder
+      name: FFA Peak Finder
+      description: Find and peel peaks from FFA period profiles.
+      icon: ⛰
+      color: '#eab308'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_ffa_prominence
+            options: [cpu_ffa_prominence, cpu_ffa_boxcar]
+          - name: threshold
+            label: Threshold
+            type: number
+            default: 5.0
+            min: 0
+            step: 0.1
+      optional:
+          - name: max_width_bins
+            label: Maximum width (bins)
+            type: number
+            default: 32
+            min: 1
+            step: 1
+          - name: boxcar_mode
+            label: Boxcar mode
+            type: select
+            default: pow2
+            options: [pow2, all, fixed]
+          - name: prominence
+            label: Prominence
+            type: number
+            default: 5.0
+            min: 0
+            step: 0.1
+
+    - type: ffa_width_distiller
+      name: FFA Width Distiller
+      description: Merge FFA detections that share a width.
+      icon: ⊞
+      color: '#f59e0b'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_ffa_width_distiller
+            options: [cpu_ffa_width_distiller]
+      optional:
+          - name: keep_members
+            label: Keep member peaks
+            type: boolean
+            default: true
+
+    - type: ffa_dm_distiller
+      name: FFA DM Distiller
+      description: Cluster FFA detections across DM and period.
+      icon: ⊠
+      color: '#ef4444'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_ffa_dm_distiller
+            options: [cpu_ffa_dm_distiller]
+          - name: dm_tolerance_pc_cm3
+            label: DM tolerance (pc cm⁻³)
+            type: number
+            default: 5.0
+            min: 0
+            step: 0.1
+      optional:
+          - name: keep_members
+            label: Keep member peaks
+            type: boolean
+            default: true
+          - name: period_tolerance_s
+            label: Period tolerance (s)
+            type: number
+            default: 1.0e-4
+            min: 0
+            step: 1.0e-5
+          - name: kmax_harmonic
+            label: Max harmonic
+            type: number
+            default: 32
+            min: 1
+            step: 1
+          - name: harmonic_period_frac
+            label: Harmonic period fraction
+            type: number
+            default: 5.0e-5
+            min: 0
+            step: 1.0e-5
+
+    - type: fdaj_pipeline
+      name: FDAJ Search Pipeline
+      description: Fourier-domain acceleration and jerk search over dedispersed trials.
+      icon: ∿
+      color: '#0d9488'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: backend
+            label: Backend
+            type: select
+            default: cpu
+            options: [cpu]
+          - name: dm_batch_size
+            label: DM batch size
+            type: number
+            default: 1
+            min: 1
+            step: 1
+      optional:
+          - name: r_chunk_bins
+            label: R chunk bins
+            type: number
+            default: 20
+            min: 0
+            step: 1
+
+    - type: fourier_resampler
+      name: Fourier Resampler
+      description: Resample the spectrum over the (z, w) trial grid for FDAJ.
+      icon: ⇌
+      color: '#14b8a6'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_fourier_resampler
+            options: [cpu_fourier_resampler]
+          - name: numbetween
+            label: Interpolated bins
+            type: number
+            default: 2
+            min: 1
+            step: 1
+      optional:
+          - name: z_lo
+            label: z low
+            type: number
+            default: -200
+            step: 1
+          - name: z_hi
+            label: z high
+            type: number
+            default: 200
+            step: 1
+          - name: z_step
+            label: z step
+            type: number
+            default: 2
+            min: 0.001
+            step: 1
+          - name: w_lo
+            label: w low
+            type: number
+            default: -100
+            step: 1
+          - name: w_hi
+            label: w high
+            type: number
+            default: 100
+            step: 1
+          - name: w_step
+            label: w step
+            type: number
+            default: 20
+            min: 0.001
+            step: 1
+
+    - type: fourier_harmonic_sum
+      name: Fourier Harmonic Sum
+      description: Sum Fourier harmonics for the FDAJ search.
+      icon: Σ
+      color: '#2dd4bf'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: implementation
+            label: Implementation
+            type: select
+            default: cpu_fourier_hsum
+            options: [cpu_fourier_hsum]
+          - name: nh
+            label: Harmonics
+            type: number
+            default: 4
+            min: 1
+            max: 64
+            step: 1
+
+    - type: candidate_sink
+      name: Candidate Sink
+      description: Write distilled candidate lists to disk.
+      icon: ▣
+      color: '#fda4af'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: output_directory
+            label: Output directory
+            type: string
+            default: './candidates/'
+          - name: format
+            label: Format
+            type: select
+            default: csv
+            options: [csv, json, yaml]
+      optional:
+          - name: min_snr
+            label: Minimum SNR
+            type: number
+            default: 8.0
+            min: 0
+            step: 0.1
+          - name: max_candidates
+            label: Maximum candidates
+            type: number
+            default: 1000
+            min: 1
+            step: 1

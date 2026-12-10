@@ -10,11 +10,12 @@ import {
 import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './graph';
 
 describe('canvas settings', () => {
-    it('defaults to curved links without grid snapping', () => {
+    it('defaults to curved links, no snapping, and acyclic graphs', () => {
         const settings = create_canvas_settings();
 
         expect(settings.snap_to_grid()).toBe(false);
         expect(settings.orthogonal_links()).toBe(false);
+        expect(settings.acyclic_required()).toBe(true);
     });
 
     it('stores the snap toggle reactively', () => {
@@ -41,6 +42,18 @@ describe('canvas settings', () => {
         expect(settings.orthogonal_links()).toBe(false);
     });
 
+    it('stores the acyclic toggle reactively', () => {
+        const settings = create_canvas_settings();
+
+        settings.set_acyclic_required(false);
+        flush();
+        expect(settings.acyclic_required()).toBe(false);
+
+        settings.set_acyclic_required(true);
+        flush();
+        expect(settings.acyclic_required()).toBe(true);
+    });
+
     it('keeps the toggles independent of each other', () => {
         const settings = create_canvas_settings();
 
@@ -49,11 +62,13 @@ describe('canvas settings', () => {
         expect(settings.orthogonal_links()).toBe(false);
 
         settings.set_orthogonal_links(true);
+        settings.set_acyclic_required(false);
         settings.set_snap_to_grid(false);
         flush();
 
         expect(settings.snap_to_grid()).toBe(false);
         expect(settings.orthogonal_links()).toBe(true);
+        expect(settings.acyclic_required()).toBe(false);
     });
 
     it('gives every settings instance its own state', () => {

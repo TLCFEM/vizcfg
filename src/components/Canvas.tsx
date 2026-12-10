@@ -292,9 +292,7 @@ export default function Canvas(props: CanvasProps) {
                             const gradient_id = () => link_gradient_id(edge.id);
                             const marker_id = () => link_marker_id(edge.id);
                             const selected = () => props.tool.selected_link()?.id === edge.id;
-                            const invalid = () =>
-                                props.controller.invalid_node_ids().has(edge.from) ||
-                                props.controller.invalid_node_ids().has(edge.to);
+                            const invalid = () => props.controller.invalid_edge_ids().has(edge.id);
 
                             return (
                                 <Show when={edge_ports().get(edge.id)}>

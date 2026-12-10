@@ -9,6 +9,7 @@ import {
     edge_midpoint,
     edge_path,
     endpoint_slot_count,
+    find_cycles,
     input_port,
     input_port_at,
     make_room_for_node,
@@ -265,6 +266,51 @@ describe('validate_connection', () => {
             ok: false,
             reason: 'That link would create a cycle.',
         });
+    });
+
+    it('allows cycles when acyclic graphs are not required', () => {
+        const first = node('first', map_type, 0, 0);
+        const second = node('second', map_type, 300, 0);
+        const edges = [make_edge('first', 'second')];
+
+        expect(
+            validate_connection([first, second], edges, 'second', 'first', {
+                enforce_acyclic: false,
+            }),
+        ).toEqual({ ok: true, reason: '' });
+    });
+});
+
+describe('find_cycles', () => {
+    it('returns no cycles for a directed acyclic graph', () => {
+        const cycles = find_cycles([make_edge('a', 'b'), make_edge('b', 'c'), make_edge('a', 'c')]);
+
+        expect(cycles.nodes.size).toBe(0);
+        expect(cycles.edges.size).toBe(0);
+    });
+
+    it('marks every edge and node that participates in a loop', () => {
+        const edges = [make_edge('a', 'b'), make_edge('b', 'c'), make_edge('c', 'a')];
+        const cycles = find_cycles(edges);
+
+        expect([...cycles.nodes].sort()).toEqual(['a', 'b', 'c']);
+        expect([...cycles.edges].sort()).toEqual(edges.map((edge) => edge.id).sort());
+    });
+
+    it('does not mark edges that merely lead into or out of a loop', () => {
+        const loop = [make_edge('a', 'b'), make_edge('b', 'a')];
+        const edges = [make_edge('start', 'a'), ...loop, make_edge('b', 'end')];
+        const cycles = find_cycles(edges);
+
+        expect([...cycles.nodes].sort()).toEqual(['a', 'b']);
+        expect([...cycles.edges].sort()).toEqual(loop.map((edge) => edge.id).sort());
+    });
+
+    it('treats self links as cycles', () => {
+        const cycles = find_cycles([make_edge('a', 'a')]);
+
+        expect([...cycles.nodes]).toEqual(['a']);
+        expect([...cycles.edges]).toEqual(['a->a']);
     });
 });
 

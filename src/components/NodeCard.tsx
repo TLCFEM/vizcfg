@@ -91,6 +91,7 @@ export default function NodeCard(props: NodeCardProps) {
     }
 
     const issues = () => props.issues;
+    const on_cycle = () => issues().some((issue) => issue.key === 'cycle');
     const input_slots = () => endpoint_slot_count(props.input_links, node().object_type.max_inputs);
     const output_slots = () =>
         endpoint_slot_count(props.output_links, node().object_type.max_outputs);
@@ -145,7 +146,9 @@ export default function NodeCard(props: NodeCardProps) {
             <div class="node-card__summary">{node().summary || 'No properties'}</div>
             <Show when={issues().length > 0}>
                 <div class="node-card__warning">
-                    {issues().length} issue{issues().length === 1 ? '' : 's'}
+                    {on_cycle()
+                        ? 'Cycle detected'
+                        : `${issues().length} issue${issues().length === 1 ? '' : 's'}`}
                 </div>
             </Show>
             <Show when={input_slots() > 0}>

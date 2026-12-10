@@ -145,6 +145,15 @@ describe('NodeCard', () => {
         expect(container.querySelector('.node-card__warning')?.textContent).toBe('1 issue');
     });
 
+    it('calls out a cycle explicitly', () => {
+        const { card, container } = mount({
+            issues: [{ key: 'cycle', message: 'Part of a cycle.' }],
+        });
+
+        expect(card.classList.contains('is-invalid')).toBe(true);
+        expect(container.querySelector('.node-card__warning')?.textContent).toBe('Cycle detected');
+    });
+
     it('selects the object when clicked', () => {
         const { card, on_select } = mount();
 

@@ -59,11 +59,22 @@ Open the URL printed by Vite (default `http://localhost:3000`).
   graph depth and crossing-minimizing order within each column.
 - **Export YAML** — opens a dialog with the generated configuration. The same
   data can be copied to the clipboard or downloaded as `pipeline.yaml`.
-- **Settings** — a dialog with two workspace toggles:
+- **Settings** — a dialog with three workspace toggles and schema controls:
     - **Snap to grid** aligns dropped and dragged objects to the 24 px grid.
     - **Horizontal / vertical links** routes links as right-angled segments
-      instead of curves. Both settings live for the session and do not change
-      the pipeline contents.
+      instead of curves.
+    - **Acyclic graph only** rejects links that would close a loop while it is
+      enabled. Disabling it permits feedback loops; re-enabling it keeps any
+      existing loop on the canvas but highlights the loop's links and objects
+      as invalid until one of the links is removed. The toggles live for the
+      session and do not change the pipeline contents.
+    - **Object schema** shows the active schema, uploads a YAML or JSON schema
+      document, loads the bundled PAL example, or restores the default schema.
+      A successful upload replaces the object library and remaps the canvas:
+      nodes whose type id is still declared are rebound to the new definition,
+      and nodes whose type disappeared are removed with their links. A document
+      that fails validation is reported inline and leaves the current library
+      untouched.
 
 The toolbar reports rejected operations (duplicate links, cycles, missing
 ports) inline. `Esc` returns to Arrange mode.
@@ -84,18 +95,21 @@ src/
 │   ├── NodeCard.tsx            draggable object card and ports
 │   ├── Palette.tsx             Ark UI tree of available object types
 │   ├── PropertyField.tsx       dynamic property controls
-│   ├── SettingsDialog.tsx      workspace toggles in an Ark UI dialog
+│   ├── SettingsDialog.tsx      workspace toggles and schema upload
 │   ├── ark-ui.ts               typed façade around Ark UI components
 │   └── drag-drop.ts            palette-to-canvas drag payload
 ├── domain/
 │   ├── config.ts               graph -> configuration serialization
 │   ├── connection-tool.ts      link-editing state machine
-│   ├── graph.ts                ports, edges, auto-linking, cycle checks
+│   ├── graph.ts                ports, edges, auto-linking, cycle detection
 │   ├── layout.ts               column reflow for the Tidy up action
 │   ├── node.ts                 immutable configured node instances
-│   ├── object-type.ts          schema types, validation, and loader
+│   ├── object-type.ts          schema types, validation, and loaders
 │   ├── pipeline.ts             reactive pipeline controller
-│   └── settings.ts             canvas grid and link-routing preferences
+│   ├── schema.ts               active schema controller and presets
+│   └── settings.ts             grid, link routing, and acyclic preferences
+├── examples/
+│   └── pal-schema.yaml         bundled PAL schema example
 └── schema/                     data-driven pipeline definitions
     └── default-schema.yaml     default object schema
 ```
@@ -169,6 +183,14 @@ creates defaults, coerces values, and validates both field values and link
 counts. `ObjectTypeRegistry` owns the loaded types and groups them for the
 library by derived role.
 
+The Settings dialog can replace the active registry at runtime. A schema is
+parsed with the same YAML/JSON parser as the checked-in files and validated by
+constructing a complete registry before it is activated, so a malformed upload
+cannot destroy the current library. The bundled `src/examples/pal-schema.yaml`
+is a PAL search schema subset that can be loaded with **Load PAL example**; it
+contains complete input, dedispersion, TDR, FFA, FDAJ, distiller, aggregator,
+writer, and candidate objects.
+
 ### Fields
 
 Fields are split into `required` and `optional` lists. Every field needs a
@@ -198,8 +220,11 @@ the editor starts with an empty graph.
 new node instance, which is stored in a Solid signal by
 `create_pipeline_controller`.
 
-An edge is a simple `{ id, from, to }` record. The graph stays acyclic by
-checking reachability before inserting a link.
+An edge is a simple `{ id, from, to }` record. While **Acyclic graph only** is
+enabled (the default), the graph stays acyclic by checking reachability before
+inserting a link. With the toggle off, feedback loops are allowed; the controller
+finds every edge that closes a loop and the nodes on it so the canvas can
+highlight them without deleting the links.
 
 ### Automatic links
 
@@ -213,7 +238,8 @@ Dropping a new object calls `auto_connect`:
    slot.
 3. Remove a direct upstream-to-downstream edge when the new object replaces it,
    so the freed slot can be reused.
-4. Reject edges that would create a cycle.
+4. Reject edges that would create a cycle (automatic links never build loops,
+   even when **Acyclic graph only** is disabled).
 
 Only slots the schema exposes are used: an object with `inputs.max: 0` never
 gets an incoming link, and one with `outputs.max: 0` never gets an outgoing one.
@@ -262,7 +288,7 @@ link is rejected when:
 - the objects are the same;
 - the link already exists;
 - the objects are already connected indirectly;
-- the link would create a cycle.
+- the link would create a cycle while **Acyclic graph only** is enabled.
 
 Unlink mode removes a stored edge by id. Deleting an object also removes its
 incident edges and reconnects its upstream and downstream neighbours when that
@@ -279,6 +305,9 @@ selected_node();
 stats();
 link_counts();
 invalid_node_ids();
+invalid_edge_ids();
+cycle_node_ids();
+cycle_edge_ids();
 node_issues(id);
 add_node(type_id, center);
 move_node(id, position);
@@ -290,8 +319,11 @@ export_config();
 ```
 
 `link_counts` maps every node id to its used input/output slots. `node_issues`
-combines field validation with the schema's slot range, and `invalid_node_ids`
-is the set used by the canvas for the red border and dashed links.
+combines field validation, the schema's slot range, and cycle membership, so a
+node on a loop shows an issue and gets the red border. `invalid_edge_ids` is the
+set the canvas uses for dashed red links; it includes loop edges and links
+incident to nodes with other issues. `cycle_node_ids` and `cycle_edge_ids`
+expose the detected loop on their own.
 
 The UI never mutates arrays or node instances directly. `create_connection_tool`
 adds the Link/Unlink state machine on top of the controller and keeps pending
@@ -348,7 +380,9 @@ the user can see and fix the error.
 
 No registry edit, palette edit, or component change is required. The role,
 library group, port dots, inspector sections, defaults, and exported fields are
-all derived from the schema.
+all derived from the schema. The same format can be uploaded at runtime through
+Settings → Object schema; uploading a document replaces the library instead of
+merging with the checked-in files.
 
 To add a new field control, extend `PropertyType` and the relevant branch in
 `PropertyField.tsx`. Roles are derived from slot ranges, so no role classes or
@@ -361,11 +395,12 @@ The suite runs on Vitest with `happy-dom`. `vitest.config.ts` applies the Solid
 in a browser-like environment while the domain tests run against the same
 reactive runtime as the app.
 
-- `src/domain/*.test.ts` covers object types and schema validation, node
-  immutability and serialization, graph rules and geometry, layout, controller
-  state, connection modes, settings, and config export.
-- `src/components/*.test.tsx` covers the settings dialog, object library,
-  draggable payloads, and node cards.
+- `src/domain/*.test.ts` covers object types and schema validation, uploaded
+  schemas and PAL presets, node immutability and serialization, graph rules and
+  geometry, layout, controller state, connection modes, settings, and config
+  export.
+- `src/components/*.test.tsx` covers the settings dialog and schema upload,
+  object library updates, draggable payloads, and node cards.
 - `src/test/factories.ts` builds types, nodes, and edges for tests; reusable
   setup lives in `src/test/setup.ts`.
 
@@ -408,8 +443,8 @@ Run `pnpm format`, `pnpm typecheck`, and `pnpm lint` before committing.
 
 ## Known limitations
 
-- Pipeline execution, validation of expression syntax, persistence, upload,
-  and import of existing configuration files are not implemented.
+- Pipeline execution, validation of expression syntax, persistence, and import
+  of existing configuration files are not implemented.
 - The canvas can be zoomed and panned, but there is no overview/minimap.
 - Links are automatically routed with a fixed cubic curve; there is no manual
   re-routing or edge dragging.

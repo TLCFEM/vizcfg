@@ -7,13 +7,17 @@ import Palette from './components/Palette';
 import SettingsDialog from './components/SettingsDialog';
 import { create_connection_tool } from './domain/connection-tool';
 import { create_pipeline_controller } from './domain/pipeline';
+import { create_schema_controller } from './domain/schema';
 import { create_canvas_settings } from './domain/settings';
 import './App.css';
 
 export default function App() {
-    const controller = create_pipeline_controller();
-    const connection_tool = create_connection_tool(controller);
+    const schemas = create_schema_controller();
     const settings = create_canvas_settings();
+    const controller = create_pipeline_controller(schemas.registry, {
+        enforce_acyclic: settings.acyclic_required,
+    });
+    const connection_tool = create_connection_tool(controller);
 
     onSettled(() => {
         const handle_key_down = (event: KeyboardEvent) => {
@@ -58,7 +62,7 @@ export default function App() {
                 </div>
 
                 <div class="topbar__actions">
-                    <SettingsDialog settings={settings} />
+                    <SettingsDialog settings={settings} schema={schemas} controller={controller} />
                     <ExportDialog controller={controller} />
                     <button
                         type="button"
@@ -76,7 +80,7 @@ export default function App() {
 
             <main class="workspace">
                 <Canvas controller={controller} tool={connection_tool} settings={settings} />
-                <Palette />
+                <Palette schema={schemas} />
                 <Inspector controller={controller} />
                 <ConnectionToolbar tool={connection_tool} />
             </main>

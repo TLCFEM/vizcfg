@@ -391,6 +391,30 @@ export class ObjectTypeRegistry {
     }
 }
 
+/**
+ * Parse one YAML or JSON schema document. Uploaded schemas use the same shape
+ * as the checked-in files: a top-level object with an `objects` array.
+ */
+export function parse_pipeline_schema(source: string, label = 'schema'): PipelineSchema {
+    let parsed: unknown;
+
+    try {
+        parsed = parse_yaml(source);
+    } catch (error) {
+        throw new Error(`Could not parse pipeline schema ${label}: ${String(error)}`);
+    }
+
+    if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !Array.isArray((parsed as PipelineSchema).objects)
+    ) {
+        throw new Error(`Pipeline schema ${label} must define an "objects" array.`);
+    }
+
+    return parsed as PipelineSchema;
+}
+
 function validate_schema(schema: ObjectTypeSchema): void {
     if (!schema.type || !schema.name) {
         throw new Error('Object definitions require a type and a name.');
@@ -463,24 +487,11 @@ export function load_pipeline_schema(): PipelineSchema {
     let version: number | undefined;
 
     for (const path of paths) {
-        const source = modules[path];
-        let parsed: PipelineSchema;
-
-        try {
-            parsed = path.endsWith('.json')
-                ? (JSON.parse(source) as PipelineSchema)
-                : (parse_yaml(source) as PipelineSchema);
-        } catch (error) {
-            throw new Error(`Could not parse pipeline schema ${path}: ${String(error)}`);
-        }
-
-        if (!parsed || !Array.isArray(parsed.objects)) {
-            throw new Error(`Pipeline schema ${path} must define an "objects" array.`);
-        }
+        const parsed = parse_pipeline_schema(modules[path], path);
 
         name ??= parsed.name;
         version ??= parsed.version;
-        objects.push(...parsed.objects);
+        objects.push(...(parsed.objects ?? []));
     }
 
     return { name, version, objects };

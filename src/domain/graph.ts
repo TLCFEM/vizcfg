@@ -24,15 +24,22 @@ export interface ConnectionValidation {
     reason: string;
 }
 
+export interface ConnectionRules {
+    /** When false, feedback loops are permitted instead of rejected. */
+    enforce_acyclic?: boolean;
+}
+
 /**
  * Manual links use the same port rules as auto-linking. A link is rejected if
- * it would duplicate an existing path or introduce a cycle.
+ * it would duplicate an existing path or, unless loops are enabled, introduce a
+ * cycle.
  */
 export function validate_connection(
     nodes: PipelineNode[],
     edges: Edge[],
     from_id: string,
     to_id: string,
+    rules: ConnectionRules = {},
 ): ConnectionValidation {
     const from_node = nodes.find((node) => node.id === from_id);
     const to_node = nodes.find((node) => node.id === to_id);
@@ -73,7 +80,7 @@ export function validate_connection(
     if (path_exists(edges, from_id, to_id)) {
         return { ok: false, reason: 'These objects are already connected through the graph.' };
     }
-    if (path_exists(edges, to_id, from_id)) {
+    if ((rules.enforce_acyclic ?? true) && path_exists(edges, to_id, from_id)) {
         return { ok: false, reason: 'That link would create a cycle.' };
     }
 
@@ -552,6 +559,34 @@ export function path_exists(edges: Edge[], from: string, to: string): boolean {
     }
 
     return false;
+}
+
+export interface CycleMembership {
+    /** Nodes that participate in at least one loop. */
+    nodes: Set<string>;
+    /** Edges that close a loop, i.e. there is a path back to their source. */
+    edges: Set<string>;
+}
+
+/**
+ * Find every edge that is part of a cycle and the nodes on those loops. An
+ * edge belongs to a cycle when its target can reach its source again, which
+ * also works for parallel paths and self links.
+ */
+export function find_cycles(edges: Edge[]): CycleMembership {
+    const cycle_edges = new Set<string>();
+    const cycle_nodes = new Set<string>();
+
+    for (const edge of edges) {
+        if (!path_exists(edges, edge.to, edge.from)) {
+            continue;
+        }
+        cycle_edges.add(edge.id);
+        cycle_nodes.add(edge.from);
+        cycle_nodes.add(edge.to);
+    }
+
+    return { nodes: cycle_nodes, edges: cycle_edges };
 }
 
 export function deduplicate_edges(edges: Edge[]): Edge[] {

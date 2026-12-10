@@ -9,6 +9,8 @@ export interface CanvasSettings {
     set_snap_to_grid: (enabled: boolean) => void;
     orthogonal_links: () => boolean;
     set_orthogonal_links: (enabled: boolean) => void;
+    acyclic_required: () => boolean;
+    set_acyclic_required: (enabled: boolean) => void;
 }
 
 /**
@@ -18,12 +20,15 @@ export interface CanvasSettings {
 export function create_canvas_settings(): CanvasSettings {
     const [snap_to_grid, set_snap_to_grid] = createSignal(false);
     const [orthogonal_links, set_orthogonal_links] = createSignal(false);
+    const [acyclic_required, set_acyclic_required] = createSignal(true);
 
     return {
         snap_to_grid,
         set_snap_to_grid,
         orthogonal_links,
         set_orthogonal_links,
+        acyclic_required,
+        set_acyclic_required,
     };
 }
 

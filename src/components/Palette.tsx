@@ -1,6 +1,7 @@
-import { For, Show } from 'solid-js';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import { TreeView, createTreeCollection } from './ark-ui';
-import { object_type_registry } from '../domain/object-type';
+import { object_type_registry, type ObjectTypeRegistry } from '../domain/object-type';
+import type { SchemaController } from '../domain/schema';
 import { write_node_drag_data } from './drag-drop';
 
 interface PaletteNode {
@@ -12,29 +13,10 @@ interface PaletteNode {
     children?: PaletteNode[];
 }
 
-const groups = object_type_registry.role_groups();
-
-const collection = createTreeCollection<PaletteNode>({
-    nodeToValue: (node) => node.value,
-    nodeToString: (node) => node.label,
-    rootNode: {
-        value: 'root',
-        label: 'Object library',
-        children: groups.map((group) => ({
-            value: `role:${group.role}`,
-            label: group.label,
-            children: group.types.map((object_type) => ({
-                value: `type:${object_type.id}`,
-                label: object_type.name,
-                type_id: object_type.id,
-                icon: object_type.icon,
-                color: object_type.color,
-            })),
-        })),
-    },
-});
-
-const default_expanded_values = groups.map((group) => `role:${group.role}`);
+interface PaletteProps {
+    /** Active schema controller. Defaults to the checked-in registry for tests. */
+    schema?: SchemaController;
+}
 
 interface PaletteNodeProps {
     node: PaletteNode;
@@ -96,34 +78,90 @@ function PaletteTreeNode(props: PaletteNodeProps) {
     );
 }
 
-export default function Palette() {
+type PaletteGroups = ReturnType<ObjectTypeRegistry['role_groups']>;
+
+function PaletteLibrary(props: { groups: PaletteGroups }) {
+    const groups = createMemo(() => props.groups);
+    const collection = createMemo(() =>
+        createTreeCollection<PaletteNode>({
+            nodeToValue: (node) => node.value,
+            nodeToString: (node) => node.label,
+            rootNode: {
+                value: 'root',
+                label: 'Object library',
+                children: groups().map((group) => ({
+                    value: `role:${group.role}`,
+                    label: group.label,
+                    children: group.types.map((object_type) => ({
+                        value: `type:${object_type.id}`,
+                        label: object_type.name,
+                        type_id: object_type.id,
+                        icon: object_type.icon,
+                        color: object_type.color,
+                    })),
+                })),
+            },
+        }),
+    );
+    const default_expanded_values = createMemo(() => groups().map((group) => `role:${group.role}`));
+
     return (
-        <aside class="palette floating-panel">
+        <TreeView.Root
+            collection={collection()}
+            defaultExpandedValue={default_expanded_values()}
+            class="palette-tree"
+        >
+            <TreeView.Label class="visually-hidden">Object library</TreeView.Label>
+            <TreeView.Tree class="palette-tree__tree">
+                <For each={collection().rootNode.children}>
+                    {(node, index) => <PaletteTreeNode node={node} index_path={[index()]} />}
+                </For>
+            </TreeView.Tree>
+        </TreeView.Root>
+    );
+}
+
+export default function Palette(props: PaletteProps) {
+    const registry = () => props.schema?.registry() ?? object_type_registry;
+    const [folded, set_folded] = createSignal(false);
+    const toggle_label = () => (folded() ? 'Expand object library' : 'Collapse object library');
+
+    return (
+        <aside
+            class={['palette', 'floating-panel', { 'palette--folded': folded() }]}
+            aria-label="Object library panel"
+        >
             <div class="palette__header">
                 <div>
                     <h2>Object library</h2>
-                    <p>{object_type_registry.schema_name}</p>
+                    <p>{registry().schema_name}</p>
                 </div>
-                <span class="palette__count">{object_type_registry.palette_types().length}</span>
+                <div class="palette__header-actions">
+                    <span class="palette__count">{registry().palette_types().length}</span>
+                    <button
+                        type="button"
+                        class="palette__fold"
+                        title={toggle_label()}
+                        aria-label={toggle_label()}
+                        aria-expanded={folded() ? 'false' : 'true'}
+                        onClick={() => set_folded((current) => !current)}
+                    >
+                        <span aria-hidden="true">{folded() ? '⌄' : '⌃'}</span>
+                    </button>
+                </div>
             </div>
 
-            <TreeView.Root
-                collection={collection}
-                defaultExpandedValue={default_expanded_values}
-                class="palette-tree"
-            >
-                <TreeView.Label class="visually-hidden">Object library</TreeView.Label>
-                <TreeView.Tree class="palette-tree__tree">
-                    <For each={collection.rootNode.children}>
-                        {(node, index) => <PaletteTreeNode node={node} index_path={[index()]} />}
-                    </For>
-                </TreeView.Tree>
-            </TreeView.Root>
+            <Show when={!folded()}>
+                {/* Remount the tree when an upload swaps the registry. */}
+                <Show when={registry()} keyed>
+                    {(active_registry) => <PaletteLibrary groups={active_registry.role_groups()} />}
+                </Show>
 
-            <div class="palette__footer">
-                <span class="palette__dot" />
-                Links snap to the nearest object with a free slot
-            </div>
+                <div class="palette__footer">
+                    <span class="palette__dot" />
+                    Links snap to the nearest object with a free slot
+                </div>
+            </Show>
         </aside>
     );
 }

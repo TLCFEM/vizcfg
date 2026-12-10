@@ -4,13 +4,14 @@ import { render } from '@solidjs/web';
 import Palette from './Palette';
 import { NODE_TYPE_MIME } from './drag-drop';
 import { object_type_registry } from '../domain/object-type';
+import { create_schema_controller, type SchemaController } from '../domain/schema';
 
 const disposers: Array<() => void> = [];
 
-function mount(): HTMLElement {
+function mount(schema?: SchemaController): HTMLElement {
     const container = document.createElement('div');
     document.body.append(container);
-    disposers.push(render(() => <Palette />, container));
+    disposers.push(render(() => <Palette schema={schema} />, container));
     flush();
 
     return container;
@@ -86,5 +87,48 @@ describe('Palette', () => {
 
         expect(labels).not.toContain('Source');
         expect(labels).not.toContain('Sink');
+    });
+
+    it('folds and unfolds the object library', () => {
+        const container = mount();
+        const toggle = container.querySelector<HTMLButtonElement>('.palette__fold')!;
+
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(toggle.getAttribute('aria-label')).toBe('Collapse object library');
+        expect(container.querySelector('.palette-tree')).not.toBeNull();
+
+        toggle.click();
+        flush();
+
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(toggle.getAttribute('aria-label')).toBe('Expand object library');
+        expect(container.querySelector('.palette-tree')).toBeNull();
+        expect(container.querySelector('.palette__footer')).toBeNull();
+        expect(container.querySelector('.palette__count')).not.toBeNull();
+
+        toggle.click();
+        flush();
+
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(container.querySelector('.palette-tree')).not.toBeNull();
+        expect(container.querySelector('.palette__footer')).not.toBeNull();
+    });
+
+    it('follows the active schema when a new document is loaded', () => {
+        const schema = create_schema_controller();
+        const container = mount(schema);
+
+        expect(container.querySelectorAll('.palette-item').length).toBe(
+            object_type_registry.palette_types().length,
+        );
+
+        schema.load_pal_example();
+        flush();
+
+        expect(container.textContent).toContain('PAL search schema');
+        expect(container.querySelector('.palette__count')?.textContent).toBe('29');
+        expect(container.textContent).toContain('Input Stream');
+        expect(container.textContent).toContain('Search Orchestrator');
+        expect(container.textContent).not.toContain('HTTP Source');
     });
 });

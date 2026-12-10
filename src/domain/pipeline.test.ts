@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { flush } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { create_pipeline_controller } from './pipeline';
-import { BUILTIN_SOURCE_ID, object_type_registry } from './object-type';
+import {
+    BUILTIN_SOURCE_ID,
+    ObjectTypeRegistry,
+    object_type_registry,
+    type ObjectTypeSchema,
+} from './object-type';
 
 function create_controller() {
     return create_pipeline_controller(object_type_registry);
@@ -230,6 +235,72 @@ describe('manual links', () => {
         expect(result.reason).toBe('That link would create a cycle.');
     });
 
+    it('allows loops and highlights them once acyclic graphs are required', () => {
+        const [acyclic, set_acyclic] = createSignal(false);
+        const controller = create_pipeline_controller(object_type_registry, {
+            enforce_acyclic: acyclic,
+        });
+        const first = add(controller, 'map', 0, 0)!;
+        const second = add(controller, 'map', 2000, 0)!;
+
+        expect(controller.add_link(first.id, second.id)).toEqual({ ok: true, reason: '' });
+        flush();
+        expect(controller.add_link(second.id, first.id)).toEqual({ ok: true, reason: '' });
+        flush();
+
+        expect(controller.edges()).toHaveLength(2);
+        expect([...controller.cycle_node_ids()]).toEqual([]);
+        expect([...controller.invalid_edge_ids()]).toEqual([]);
+        expect(controller.stats().invalid).toBe(0);
+
+        set_acyclic(true);
+        flush();
+
+        expect([...controller.cycle_node_ids()].sort()).toEqual([first.id, second.id].sort());
+        expect([...controller.cycle_edge_ids()].sort()).toEqual(
+            controller
+                .edges()
+                .map((edge) => edge.id)
+                .sort(),
+        );
+        expect([...controller.invalid_edge_ids()].sort()).toEqual(
+            controller
+                .edges()
+                .map((edge) => edge.id)
+                .sort(),
+        );
+        expect(controller.stats().invalid).toBe(2);
+        expect(controller.node_issues(first.id).map((issue) => issue.key)).toContain('cycle');
+        expect(controller.node_issues(second.id).map((issue) => issue.key)).toContain('cycle');
+
+        set_acyclic(false);
+        flush();
+
+        expect([...controller.cycle_node_ids()]).toEqual([]);
+        expect([...controller.invalid_edge_ids()]).toEqual([]);
+        expect(controller.stats().invalid).toBe(0);
+        expect(controller.edges()).toHaveLength(2);
+    });
+
+    it('keeps loop links when acyclic graphs are required but only flags them', () => {
+        const [acyclic, set_acyclic] = createSignal(false);
+        const controller = create_pipeline_controller(object_type_registry, {
+            enforce_acyclic: acyclic,
+        });
+        const first = add(controller, 'map', 0, 0)!;
+        const second = add(controller, 'map', 2000, 0)!;
+
+        controller.add_link(first.id, second.id);
+        controller.add_link(second.id, first.id);
+        flush();
+
+        set_acyclic(true);
+        flush();
+
+        expect(controller.edges()).toHaveLength(2);
+        expect(controller.add_link(second.id, first.id).ok).toBe(false);
+    });
+
     it('rejects links beyond the input capacity', () => {
         const controller = create_controller();
         const first = add(controller, 'http-source', 0, 0)!;
@@ -327,5 +398,89 @@ describe('layout and export', () => {
         ]);
         expect(config.nodes[1].properties.expression).toBe('item.value');
         expect(config.edges).toHaveLength(2);
+    });
+});
+
+describe('schema reconciliation', () => {
+    function make_schema(type: string, name: string): ObjectTypeSchema {
+        return {
+            type,
+            name,
+            description: `${name} object.`,
+            inputs: { min: 1, max: 1 },
+            outputs: { min: 0, max: 1 },
+        };
+    }
+
+    it('rebinds matching nodes, removes unknown ones, and prunes their links', () => {
+        const [registry, set_registry] = createSignal(object_type_registry);
+        // Tests read the active registry outside a reactive owner on purpose.
+        // oxlint-disable-next-line solid/reactivity
+        const controller = create_pipeline_controller(() => registry());
+        const source = add(controller, 'http-source', 0, 0)!;
+        const map = add(controller, 'map', 400, 0)!;
+        const sink = add(controller, 'console-sink', 800, 0)!;
+
+        flush();
+        expect(controller.edges()).toHaveLength(2);
+
+        // The uploaded schema keeps `map` (with a new description) but drops
+        // both the source and sink definitions.
+        const uploaded = new ObjectTypeRegistry(
+            {
+                name: 'Uploaded',
+                objects: [
+                    {
+                        ...make_schema('map', 'Map Fields'),
+                        inputs: { min: 1, max: 1 },
+                        outputs: { min: 1, max: 1 },
+                    },
+                ],
+            },
+            [],
+        );
+
+        set_registry(uploaded);
+        const update = controller.apply_schema(uploaded);
+        flush();
+
+        expect(update).toEqual({ updated: 1, removed: 2, edges_removed: 2 });
+        expect(controller.nodes().map((node) => node.id)).toEqual([map.id]);
+        expect(controller.node_by_id(map.id)?.object_type).toBe(uploaded.require('map'));
+        expect(controller.edges()).toEqual([]);
+        expect(controller.selected_id()).toBeNull();
+        expect(controller.node_by_id(source.id)).toBeUndefined();
+        expect(controller.node_by_id(sink.id)).toBeUndefined();
+    });
+
+    it('reports a no-op when the canvas already uses the active schema', () => {
+        const controller = create_controller();
+        add_chain(controller);
+
+        const update = controller.apply_schema(object_type_registry);
+
+        expect(update).toEqual({ updated: 0, removed: 0, edges_removed: 0 });
+    });
+
+    it('uses the registry accessor for nodes added after a schema swap', () => {
+        const [registry, set_registry] = createSignal(object_type_registry);
+        // Tests read the active registry outside a reactive owner on purpose.
+        // oxlint-disable-next-line solid/reactivity
+        const controller = create_pipeline_controller(() => registry());
+        const uploaded = new ObjectTypeRegistry(
+            {
+                name: 'Uploaded',
+                objects: [make_schema('alpha', 'Alpha')],
+            },
+            [],
+        );
+
+        set_registry(uploaded);
+        flush();
+
+        const node = add(controller, 'alpha', 0, 0)!;
+
+        expect(node.object_type.id).toBe('alpha');
+        expect(controller.add_node('map', { x: 400, y: 0 })).toBeUndefined();
     });
 });

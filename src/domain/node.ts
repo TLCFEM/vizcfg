@@ -68,6 +68,11 @@ export class PipelineNode {
         return new PipelineNode(this.id, this.object_type, this.label, position, this.properties);
     }
 
+    /** Rebind an existing instance when a newly loaded schema defines its type. */
+    with_object_type(object_type: ObjectType): PipelineNode {
+        return new PipelineNode(this.id, object_type, this.label, this.position, this.properties);
+    }
+
     with_label(label: string): PipelineNode {
         return new PipelineNode(this.id, this.object_type, label, this.position, this.properties);
     }

@@ -3,6 +3,7 @@ import { object_type_registry, type ObjectTypeRegistry, type PropertyIssue } fro
 import { PipelineNode, type NodePosition } from './node';
 import {
     auto_connect,
+    can_link_types,
     deduplicate_edges,
     edge_id,
     find_cycles,
@@ -21,6 +22,14 @@ import { tidy_layout } from './layout';
 export interface LinkCount {
     input: number;
     output: number;
+}
+
+/** Which directions a palette type could link in relative to the selection. */
+export interface ConnectionAffinity {
+    /** The candidate can feed the selected object. */
+    input: boolean;
+    /** The selected object can feed the candidate. */
+    output: boolean;
 }
 
 export interface SchemaUpdate {
@@ -93,6 +102,7 @@ export interface PipelineController {
     cycle_edge_ids: () => Set<string>;
     node_issues: (id: string) => PropertyIssue[];
     node_by_id: (id: string) => PipelineNode | undefined;
+    connection_affinity: (type_id: string) => ConnectionAffinity;
     select_node: (id: string | null) => void;
     set_pipeline_name: (name: string) => void;
     add_node: (type_id: string, center: NodePosition) => PipelineNode | undefined;
@@ -171,6 +181,30 @@ export function create_pipeline_controller(
         }
         return counts;
     });
+
+    /**
+     * Preview one palette type against the selected object. The check mirrors
+     * link validation at the type level and stops at slot capacity: concrete
+     * duplicates and cycles depend on the instance that is eventually dropped.
+     */
+    function connection_affinity(type_id: string): ConnectionAffinity {
+        const anchor = selected_node();
+        const candidate = get_registry().get(type_id);
+        if (!anchor || !candidate) {
+            return { input: false, output: false };
+        }
+
+        const counts = link_counts().get(anchor.id) ?? { input: 0, output: 0 };
+
+        return {
+            input:
+                counts.input < anchor.object_type.max_inputs &&
+                can_link_types(candidate, anchor.object_type),
+            output:
+                counts.output < anchor.object_type.max_outputs &&
+                can_link_types(anchor.object_type, candidate),
+        };
+    }
 
     function validation_issues(id: string): PropertyIssue[] {
         const node = node_by_id(id);
@@ -542,6 +576,7 @@ export function create_pipeline_controller(
         cycle_edge_ids,
         node_issues,
         node_by_id,
+        connection_affinity,
         select_node,
         set_pipeline_name,
         add_node,

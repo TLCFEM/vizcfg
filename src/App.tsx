@@ -73,7 +73,7 @@ export default function App() {
 
             <main class="workspace">
                 <Canvas controller={controller} tool={connection_tool} settings={settings} />
-                <Palette schema={schemas} />
+                <Palette schema={schemas} controller={controller} />
                 <div class="canvas-sidebar">
                     <CanvasMenu schema={schemas} controller={controller} />
                     <Inspector controller={controller} />

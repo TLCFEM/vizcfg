@@ -1,4 +1,5 @@
 import { PipelineNode } from './node';
+import type { ObjectType } from './object-type';
 import { pluralize } from './format';
 import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './dimensions';
 
@@ -29,6 +30,20 @@ export interface ConnectionValidation {
 export interface ConnectionRules {
     /** When false, feedback loops are permitted instead of rejected. */
     enforce_acyclic?: boolean;
+}
+
+/**
+ * Type-level link compatibility, without looking at concrete instances,
+ * existing slots, or cycles. This is what "can these object types ever be
+ * linked?" means, for example when the palette previews a selection.
+ */
+export function can_link_types(from: ObjectType, to: ObjectType): boolean {
+    return (
+        from.accepts_output &&
+        to.accepts_input &&
+        to.accepts_precondition(from.id) &&
+        from.accepts_postcondition(to.id)
+    );
 }
 
 /**

@@ -4,14 +4,15 @@ import { render } from '@solidjs/web';
 import Palette from './Palette';
 import { PALETTE_DRAG_END, type PaletteDragDetail } from './drag-drop';
 import { object_type_registry } from '../domain/object-type';
+import { create_pipeline_controller, type PipelineController } from '../domain/pipeline';
 import { create_schema_controller, type SchemaController } from '../domain/schema';
 
 const disposers: Array<() => void> = [];
 
-function mount(schema?: SchemaController): HTMLElement {
+function mount(schema?: SchemaController, controller?: PipelineController): HTMLElement {
     const container = document.createElement('div');
     document.body.append(container);
-    disposers.push(render(() => <Palette schema={schema} />, container));
+    disposers.push(render(() => <Palette schema={schema} controller={controller} />, container));
     flush();
 
     return container;
@@ -353,5 +354,66 @@ describe('Palette', () => {
         expect(container.textContent).toContain('Input Stream');
         expect(container.textContent).toContain('Search Orchestrator');
         expect(container.textContent).not.toContain('HTTP Source');
+    });
+
+    it('marks compatible types around the selected object', () => {
+        const schema = create_schema_controller();
+        schema.load_pal_example();
+        flush();
+        const controller = create_pipeline_controller(schema.registry);
+        controller.add_node('fft', { x: 0, y: 0 });
+        flush();
+
+        const container = mount(schema, controller);
+        const body_for = (label: string) =>
+            [...container.querySelectorAll<HTMLElement>('.palette-item__body')].find(
+                (body) => body.querySelector('.palette-item__text')?.textContent === label,
+            )!;
+
+        const input_stream = body_for('Input Stream');
+        expect(input_stream.dataset.affinity).toBe('unavailable');
+        expect(input_stream.classList.contains('palette-item__body--unavailable')).toBe(true);
+        expect(input_stream.title).toContain('Cannot connect to the selected object.');
+
+        const dedispersion = body_for('Dedispersion');
+        expect(dedispersion.dataset.affinity).toBe('input');
+        expect(dedispersion.classList.contains('palette-item__body--input')).toBe(true);
+
+        const deredden = body_for('Deredden');
+        expect(deredden.dataset.affinity).toBe('output');
+        expect(deredden.classList.contains('palette-item__body--output')).toBe(true);
+
+        const resampler = body_for('Resampler');
+        expect(resampler.dataset.affinity).toBe('both');
+        expect(resampler.classList.contains('palette-item__body--both')).toBe(true);
+
+        expect(container.querySelector('.palette__footer--legend')?.textContent).toContain(
+            'Feeds selection',
+        );
+        expect(container.querySelector('.palette__footer--legend')?.textContent).toContain(
+            'Selection feeds',
+        );
+    });
+
+    it('clears the compatibility preview when selection is cleared', () => {
+        const schema = create_schema_controller();
+        schema.load_pal_example();
+        flush();
+        const controller = create_pipeline_controller(schema.registry);
+        controller.add_node('fft', { x: 0, y: 0 });
+        flush();
+
+        const container = mount(schema, controller);
+        expect(container.querySelectorAll('[data-affinity]').length).toBeGreaterThan(0);
+        expect(container.querySelector('.palette__footer--legend')).not.toBeNull();
+
+        controller.select_node(null);
+        flush();
+
+        expect(container.querySelectorAll('[data-affinity]')).toHaveLength(0);
+        expect(container.querySelector('.palette__footer--legend')).toBeNull();
+        expect(container.textContent).toContain(
+            'Links snap to the nearest object with a free slot',
+        );
     });
 });

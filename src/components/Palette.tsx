@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
 import { TreeView, createTreeCollection } from './ark-ui';
 import { object_type_registry, type ObjectTypeRegistry } from '../domain/object-type';
 import type { SchemaController } from '../domain/schema';
+import type { ConnectionAffinity, PipelineController } from '../domain/pipeline';
 import { create_palette_drag, type PaletteDragPayload } from './drag-drop';
 
 interface PaletteNode {
@@ -19,13 +20,18 @@ interface PaletteNode {
 interface PaletteProps {
     /** Active schema controller. Defaults to the checked-in registry for tests. */
     schema?: SchemaController;
+    /** Supplies the current selection so compatible types can be highlighted. */
+    controller?: PipelineController;
 }
 
 interface PaletteNodeProps {
     node: PaletteNode;
     index_path: number[];
     on_drag_start: (payload: PaletteDragPayload, event: PointerEvent | MouseEvent) => void;
+    affinity_for?: (type_id: string) => ConnectionAffinity | undefined;
 }
+
+type AffinityState = 'input' | 'output' | 'both' | 'unavailable';
 
 function node_drag_payload(node: PaletteNode): PaletteDragPayload | null {
     if (!node.type_id) {
@@ -42,7 +48,45 @@ function node_drag_payload(node: PaletteNode): PaletteDragPayload | null {
     };
 }
 
+function affinity_state(affinity: ConnectionAffinity | undefined): AffinityState | undefined {
+    if (!affinity) {
+        return undefined;
+    }
+    if (affinity.input && affinity.output) {
+        return 'both';
+    }
+    if (affinity.input) {
+        return 'input';
+    }
+    if (affinity.output) {
+        return 'output';
+    }
+    return 'unavailable';
+}
+
+function affinity_label(state: AffinityState | undefined): string | undefined {
+    switch (state) {
+        case 'input':
+            return 'Can feed the selected object.';
+        case 'output':
+            return 'The selected object can feed this type.';
+        case 'both':
+            return 'Can connect to the selected object in either direction.';
+        case 'unavailable':
+            return 'Cannot connect to the selected object.';
+        default:
+            return undefined;
+    }
+}
+
 function PaletteTreeNode(props: PaletteNodeProps) {
+    const affinity = () =>
+        props.node.type_id ? props.affinity_for?.(props.node.type_id) : undefined;
+    const state = () => affinity_state(affinity());
+    const label = () => affinity_label(state());
+    const title = () =>
+        label() ? `${props.node.slot_summary} · ${label()}` : props.node.slot_summary;
+
     return (
         <TreeView.NodeProvider node={props.node} indexPath={props.index_path}>
             <Show
@@ -52,9 +96,16 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                         <div
                             class={[
                                 'palette-item__body',
-                                { 'palette-item__body--multi': props.node.multi },
+                                {
+                                    'palette-item__body--multi': props.node.multi,
+                                    'palette-item__body--input': state() === 'input',
+                                    'palette-item__body--output': state() === 'output',
+                                    'palette-item__body--both': state() === 'both',
+                                    'palette-item__body--unavailable': state() === 'unavailable',
+                                },
                             ]}
-                            title={props.node.slot_summary}
+                            data-affinity={state()}
+                            title={title()}
                             draggable="false"
                             onDragStart={(event) => event.preventDefault()}
                             onPointerDown={(event) => {
@@ -87,6 +138,9 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                             <span class="palette-item__grip" aria-hidden="true">
                                 ⠿
                             </span>
+                            <Show when={label()}>
+                                <span class="visually-hidden">{label()}</span>
+                            </Show>
                         </div>
                     </TreeView.Item>
                 }
@@ -108,6 +162,7 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                                     node={child}
                                     index_path={[...props.index_path, index()]}
                                     on_drag_start={props.on_drag_start}
+                                    affinity_for={props.affinity_for}
                                 />
                             )}
                         </For>
@@ -120,7 +175,10 @@ function PaletteTreeNode(props: PaletteNodeProps) {
 
 type PaletteGroups = ReturnType<ObjectTypeRegistry['role_groups']>;
 
-function PaletteLibrary(props: { groups: PaletteGroups }) {
+function PaletteLibrary(props: {
+    groups: PaletteGroups;
+    affinity_for?: (type_id: string) => ConnectionAffinity | undefined;
+}) {
     const groups = createMemo(() => props.groups);
     const drag = create_palette_drag();
     onCleanup(() => drag.cancel());
@@ -164,6 +222,7 @@ function PaletteLibrary(props: { groups: PaletteGroups }) {
                             node={node}
                             index_path={[index()]}
                             on_drag_start={drag.start}
+                            affinity_for={props.affinity_for}
                         />
                     )}
                 </For>
@@ -176,6 +235,9 @@ export default function Palette(props: PaletteProps) {
     const registry = () => props.schema?.registry() ?? object_type_registry;
     const [folded, set_folded] = createSignal(false);
     const toggle_label = () => (folded() ? 'Expand object library' : 'Collapse object library');
+    const selected_node = () => props.controller?.selected_node();
+    const affinity_for = (type_id: string): ConnectionAffinity | undefined =>
+        selected_node() ? props.controller?.connection_affinity(type_id) : undefined;
 
     return (
         <aside
@@ -205,12 +267,38 @@ export default function Palette(props: PaletteProps) {
             <Show when={!folded()}>
                 {/* Remount the tree when an upload swaps the registry. */}
                 <Show when={registry()} keyed>
-                    {(active_registry) => <PaletteLibrary groups={active_registry.role_groups()} />}
+                    {(active_registry) => (
+                        <PaletteLibrary
+                            groups={active_registry.role_groups()}
+                            affinity_for={affinity_for}
+                        />
+                    )}
                 </Show>
 
-                <div class="palette__footer">
-                    <span class="palette__dot" />
-                    Links snap to the nearest object with a free slot
+                <div
+                    class={[
+                        'palette__footer',
+                        { 'palette__footer--legend': Boolean(selected_node()) },
+                    ]}
+                >
+                    <Show
+                        when={selected_node()}
+                        fallback={
+                            <>
+                                <span class="palette__dot" />
+                                Links snap to the nearest object with a free slot
+                            </>
+                        }
+                    >
+                        <span class="palette__legend">
+                            <span class="palette__dot palette__dot--input" />
+                            Feeds selection
+                        </span>
+                        <span class="palette__legend">
+                            <span class="palette__dot palette__dot--output" />
+                            Selection feeds
+                        </span>
+                    </Show>
                 </div>
             </Show>
         </aside>

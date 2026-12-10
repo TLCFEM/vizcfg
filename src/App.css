@@ -1374,6 +1374,59 @@ body.is-palette-dragging .floating-panel {
     cursor: grabbing;
 }
 
+.palette-item__body--input {
+    border-color: color-mix(in srgb, var(--success) 42%, transparent);
+    background: color-mix(in srgb, var(--success) 10%, transparent);
+    box-shadow: inset 3px 0 0 var(--success);
+}
+
+.palette-item__body--input:hover {
+    border-color: color-mix(in srgb, var(--success) 62%, transparent);
+    background: color-mix(in srgb, var(--success) 18%, transparent);
+}
+
+.palette-item__body--output {
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.palette-item__body--output:hover {
+    border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.palette-item__body--both {
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--success) 14%, transparent),
+        color-mix(in srgb, var(--accent) 14%, transparent)
+    );
+    box-shadow:
+        inset 3px 0 0 var(--success),
+        inset -3px 0 0 var(--accent);
+}
+
+.palette-item__body--both:hover {
+    border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--success) 22%, transparent),
+        color-mix(in srgb, var(--accent) 22%, transparent)
+    );
+}
+
+.palette-item__body--unavailable {
+    opacity: 0.34;
+    filter: saturate(0.25);
+}
+
+.palette-item__body--unavailable:hover {
+    border-color: var(--border);
+    background: var(--surface-faint);
+}
+
 .palette-item__icon {
     display: grid;
     flex: 0 0 auto;
@@ -1508,6 +1561,28 @@ body.is-palette-dragging * {
     border-radius: 50%;
     background: var(--accent);
     box-shadow: 0 0 8px var(--accent);
+}
+
+.palette__dot--input {
+    background: var(--success);
+    box-shadow: 0 0 8px var(--success);
+}
+
+.palette__dot--output {
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+}
+
+.palette__footer--legend {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    color: var(--text-muted);
+}
+
+.palette__legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
 }
 
 .inspector {

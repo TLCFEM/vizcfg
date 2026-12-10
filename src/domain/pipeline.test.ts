@@ -641,6 +641,114 @@ describe('configuration import', () => {
     });
 });
 
+describe('palette connection affinity', () => {
+    it('reports input and output directions around the selected object', () => {
+        const controller = create_controller();
+        add(controller, 'map', 4000, 4000);
+
+        expect(controller.connection_affinity('http-source')).toEqual({
+            input: true,
+            output: false,
+        });
+        expect(controller.connection_affinity('console-sink')).toEqual({
+            input: false,
+            output: true,
+        });
+        expect(controller.connection_affinity('map')).toEqual({
+            input: true,
+            output: true,
+        });
+        expect(controller.connection_affinity('missing')).toEqual({
+            input: false,
+            output: false,
+        });
+    });
+
+    it('honours type conditions', () => {
+        const registry = new ObjectTypeRegistry(
+            {
+                objects: [
+                    {
+                        type: 'anchor',
+                        name: 'Anchor',
+                        description: 'Links only to producers and consumers.',
+                        inputs: { min: 1, max: 1 },
+                        outputs: { min: 1, max: 1 },
+                        precondition: ['producer'],
+                        postcondition: ['consumer'],
+                    },
+                    {
+                        type: 'producer',
+                        name: 'Producer',
+                        description: 'Feeds the anchor.',
+                        inputs: { min: 0, max: 0 },
+                        outputs: { min: 0, max: 1 },
+                    },
+                    {
+                        type: 'consumer',
+                        name: 'Consumer',
+                        description: 'Consumes anchor output.',
+                        inputs: { min: 1, max: 1 },
+                        outputs: { min: 0, max: 0 },
+                    },
+                    {
+                        type: 'blocked',
+                        name: 'Blocked',
+                        description: 'The anchor does not accept this type.',
+                        inputs: { min: 1, max: 1 },
+                        outputs: { min: 1, max: 1 },
+                    },
+                ],
+            },
+            [],
+        );
+        const controller = create_pipeline_controller(registry);
+        controller.add_node('anchor', { x: 4000, y: 4000 });
+        flush();
+
+        expect(controller.connection_affinity('producer')).toEqual({
+            input: true,
+            output: false,
+        });
+        expect(controller.connection_affinity('consumer')).toEqual({
+            input: false,
+            output: true,
+        });
+        expect(controller.connection_affinity('blocked')).toEqual({
+            input: false,
+            output: false,
+        });
+    });
+
+    it('stops offering a direction when the selected slot is full', () => {
+        const controller = create_controller();
+        const source = add(controller, 'http-source', 0, 0)!;
+        const map = add(controller, 'map', 4000, 4000)!;
+
+        expect(controller.connection_affinity('http-source').input).toBe(true);
+
+        expect(controller.add_link(source.id, map.id).ok).toBe(true);
+        flush();
+
+        expect(controller.connection_affinity('http-source')).toEqual({
+            input: false,
+            output: false,
+        });
+    });
+
+    it('clears every direction when nothing is selected', () => {
+        const controller = create_controller();
+        add(controller, 'map', 4000, 4000);
+        controller.select_node(null);
+        flush();
+
+        expect(controller.connection_affinity('http-source')).toEqual({
+            input: false,
+            output: false,
+        });
+    });
+});
+
 describe('schema reconciliation', () => {
     function make_schema(type: string, name: string): ObjectTypeSchema {
         return {

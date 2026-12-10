@@ -1,0 +1,20 @@
+id: delay
+name: Delay
+role: transform
+category: Transforms
+icon: ◷
+color: '#a3e635'
+description: Pause each record for a fixed duration.
+properties:
+    - key: duration_ms
+      label: Duration
+      type: number
+      required: true
+      default: 500
+      min: 0
+      max: 3600000
+    - key: jitter
+      label: Add jitter
+      type: boolean
+      required: false
+      default: false

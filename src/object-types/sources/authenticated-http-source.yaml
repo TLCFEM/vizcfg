@@ -1,0 +1,13 @@
+id: authenticated-http-source
+name: Authenticated HTTP Source
+extends: http-source
+description: HTTP source with a bearer token. Demonstrates schema inheritance.
+icon: ⚿
+color: '#0ea5e9'
+properties:
+    - key: token
+      label: Bearer token
+      type: password
+      required: true
+      default: ''
+      description: Sent as the Authorization header.

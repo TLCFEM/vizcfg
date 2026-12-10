@@ -1,0 +1,24 @@
+id: map
+name: Map Fields
+role: transform
+category: Transforms
+icon: ⇄
+color: '#f97316'
+description: Reshape records with a mapping expression.
+properties:
+    - key: expression
+      label: Mapping expression
+      type: text
+      required: true
+      default: '({ id: item.id, name: item.title })'
+      description: Expression that returns the output record.
+    - key: drop_unmapped
+      label: Drop unmapped fields
+      type: boolean
+      required: false
+      default: true
+    - key: output_schema
+      label: Output schema
+      type: json
+      required: false
+      default: '{}'

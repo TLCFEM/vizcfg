@@ -1,0 +1,31 @@
+id: http-sink
+name: HTTP Sink
+role: sink
+category: Sinks
+icon: ⇡
+color: '#ec4899'
+description: Send processed records to an HTTP endpoint.
+properties:
+    - key: url
+      label: URL
+      type: string
+      required: true
+      default: 'https://api.example.com/ingest'
+    - key: method
+      label: Method
+      type: select
+      required: true
+      default: POST
+      options: [POST, PUT, PATCH]
+    - key: headers
+      label: Headers
+      type: json
+      required: false
+      default: '{"content-type":"application/json"}'
+    - key: retries
+      label: Retries
+      type: number
+      required: false
+      default: 3
+      min: 0
+      max: 10

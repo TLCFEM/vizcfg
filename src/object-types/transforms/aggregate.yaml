@@ -1,0 +1,27 @@
+id: aggregate
+name: Aggregate
+role: transform
+category: Transforms
+icon: Σ
+color: '#eab308'
+description: Reduce a window of records to a single value.
+properties:
+    - key: operation
+      label: Operation
+      type: select
+      required: true
+      default: sum
+      options: [sum, count, avg, min, max]
+    - key: field
+      label: Field
+      type: string
+      required: true
+      default: amount
+    - key: window_ms
+      label: Window
+      type: number
+      required: false
+      default: 60000
+      min: 1000
+      max: 86400000
+      description: Tumbling window size in milliseconds.

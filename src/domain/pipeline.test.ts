@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { create_pipeline_controller } from './pipeline';
+import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './graph';
 import {
     BUILTIN_SOURCE_ID,
     ObjectTypeRegistry,
@@ -86,8 +87,8 @@ describe('pipeline controller state', () => {
         const source = add(controller, 'http-source', 100, 100)!;
 
         expect(source.position).toEqual({
-            x: 100 - 228 / 2,
-            y: 100 - 108 / 2,
+            x: 100 - PIPELINE_NODE_WIDTH / 2,
+            y: 100 - PIPELINE_NODE_HEIGHT / 2,
         });
     });
 

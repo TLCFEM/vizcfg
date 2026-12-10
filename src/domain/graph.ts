@@ -12,7 +12,7 @@ export interface Point {
 }
 
 export const PIPELINE_NODE_WIDTH = 228;
-export const PIPELINE_NODE_HEIGHT = 108;
+export const PIPELINE_NODE_HEIGHT = 132;
 export const SNAP_RADIUS = 280;
 
 export function edge_id(from: string, to: string): string {

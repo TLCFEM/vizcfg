@@ -39,20 +39,19 @@ Vite listens on port `3000` and on all interfaces (`host: true`).
 - **Object library** — a collapsible tree grouped by derived role: Sources,
   Transforms, and Sinks. Rows show slot capacity (`1→1`, `3→1`, and so on);
   multi-slot types are highlighted. Dragging uses pointer events rather than
-  native HTML5 drag-and-drop.
-- **Inspector** — edits the selected object's name and schema-defined required
-  and optional fields. Invalid objects remain on the canvas and show their
-  issues.
+  native HTML5 drag-and-drop, and the floating panels fade out while you drag.
+- **Workspace panel** — top-right and collapsible. Shows the active schema and
+  gathers Settings (theme, snapping, routing, animation, acyclic enforcement,
+  and schema management), Export YAML, Tidy up, and Reset. Tidy up reflows each
+  connected group into columns by graph depth.
+- **Inspector** — opens directly below the workspace panel and edits the
+  selected object's name and schema-defined fields. Object cards show every
+  configured field in a compact grid; hover the issue badge to read the
+  validation messages.
 - **Connection toolbar** — three modes:
     - **Arrange** — drag or select objects, select links, and delete links.
     - **Link** — click an output, then a compatible input.
     - **Unlink** — click a highlighted link to remove it.
-- **Tidy up** — reflows each connected group into columns by graph depth and
-  minimises crossings with alternating sweeps.
-- **Settings** — theme (system/light/dark), snap to a 24 px grid,
-  horizontal/vertical link routing, animated data flow along links, acyclic
-  enforcement, and schema management.
-- **Export YAML** — preview, copy, or download the generated `pipeline.yaml`.
 
 `Esc` returns to Arrange mode. Rejected links and incomplete objects are
 reported inline.

@@ -71,24 +71,30 @@ describe('PipelineNode state', () => {
         expect(node.issues_for_links(1, 1)).toEqual([]);
     });
 
-    it('summarizes required fields and truncates long values', () => {
+    it('lists every configured field with its value', () => {
         const node = make_node(
             'node',
             type_with_fields,
             { x: 0, y: 0 },
-            { expression: 'x'.repeat(40), count: 7 },
+            { expression: 'item.id', count: 7 },
         );
 
-        expect(node.summary).toBe(`expression: ${'x'.repeat(27)}… · count: 7`);
+        expect(node.parameters).toEqual([
+            { key: 'expression', label: 'expression', value: 'item.id' },
+            { key: 'count', label: 'count', value: '7' },
+        ]);
     });
 
-    it('falls back to empty values in the summary', () => {
+    it('keeps required fields visible when they are empty', () => {
         const node = make_node('node', type_with_fields);
 
-        expect(node.summary).toBe('expression: — · count: —');
+        expect(node.parameters.map((parameter) => `${parameter.key}:${parameter.value}`)).toEqual([
+            'expression:—',
+            'count:—',
+        ]);
     });
 
-    it('summarizes optional fields when no field is required', () => {
+    it('omits optional fields that have no configured value', () => {
         const optional_type = make_type({
             required: [],
             optional: [
@@ -99,7 +105,7 @@ describe('PipelineNode state', () => {
         });
         const node = make_node('node', optional_type, { x: 0, y: 0 }, { path: '/tmp' });
 
-        expect(node.summary).toBe('path: /tmp · depth: —');
+        expect(node.parameters).toEqual([{ key: 'path', label: 'path', value: '/tmp' }]);
     });
 });
 

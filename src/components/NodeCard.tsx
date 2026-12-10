@@ -1,5 +1,5 @@
-import { For, Show } from 'solid-js';
-import type { PipelineNode, NodePosition } from '../domain/node';
+import { For, Show, createUniqueId } from 'solid-js';
+import { truncate_parameter_value, type PipelineNode, type NodePosition } from '../domain/node';
 import type { ObjectType, PropertyIssue } from '../domain/object-type';
 import { endpoint_slot_count, port_slot } from '../domain/graph';
 import { pluralize } from '../domain/format';
@@ -96,6 +96,9 @@ export default function NodeCard(props: NodeCardProps) {
 
     const issues = () => props.issues;
     const on_cycle = () => issues().some((issue) => issue.key === 'cycle');
+    const issue_label = () => (on_cycle() ? 'Cycle detected' : pluralize(issues().length, 'issue'));
+    const issue_popover_id = createUniqueId();
+    const parameters = () => node().parameters;
     const input_slots = () => endpoint_slot_count(props.input_links, object_type().max_inputs);
     const output_slots = () => endpoint_slot_count(props.output_links, object_type().max_outputs);
     const slot_positions = (count: number, linked: number) =>
@@ -159,10 +162,43 @@ export default function NodeCard(props: NodeCardProps) {
                     </button>
                 </Show>
             </div>
-            <div class="node-card__summary">{node().summary || 'No properties'}</div>
+            <Show
+                when={parameters().length > 0}
+                fallback={<div class="node-card__summary">No properties</div>}
+            >
+                <div class="node-card__params" onWheel={(event) => event.stopPropagation()}>
+                    <For each={parameters()}>
+                        {(parameter) => (
+                            <span
+                                class="node-card__param"
+                                title={`${parameter.label}: ${parameter.value}`}
+                            >
+                                <span class="node-card__param-key">{parameter.key}</span>
+                                <span class="node-card__param-value">
+                                    {truncate_parameter_value(parameter.value)}
+                                </span>
+                            </span>
+                        )}
+                    </For>
+                </div>
+            </Show>
             <Show when={issues().length > 0}>
-                <div class="node-card__warning">
-                    {on_cycle() ? 'Cycle detected' : pluralize(issues().length, 'issue')}
+                <div class="node-card__issue">
+                    <div
+                        class="node-card__warning"
+                        tabindex="0"
+                        aria-describedby={issue_popover_id}
+                    >
+                        {issue_label()}
+                    </div>
+                    <div class="node-card__issue-popover" id={issue_popover_id} role="tooltip">
+                        <span class="node-card__issue-heading">{issue_label()}</span>
+                        <For each={issues()}>
+                            {(issue) => (
+                                <span class="node-card__issue-message">{issue.message}</span>
+                            )}
+                        </For>
+                    </div>
                 </div>
             </Show>
             <Show when={input_slots() > 0}>

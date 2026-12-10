@@ -12,6 +12,40 @@ export interface SerializedNode {
     properties: Record<string, unknown>;
 }
 
+/** One configured field, ready to render on a node card. */
+export interface NodeParameter {
+    key: string;
+    label: string;
+    value: string;
+}
+
+const PARAMETER_VALUE_LIMIT = 24;
+
+function format_parameter_value(value: unknown): string {
+    if (value === undefined || value === null || value === '') {
+        return '—';
+    }
+    if (typeof value === 'string') {
+        return value;
+    }
+    if (typeof value === 'boolean' || typeof value === 'number') {
+        return String(value);
+    }
+
+    try {
+        return JSON.stringify(value);
+    } catch {
+        return String(value);
+    }
+}
+
+/** Shorten a value for the compact card grid; the full value stays in the title. */
+export function truncate_parameter_value(value: string): string {
+    return value.length > PARAMETER_VALUE_LIMIT
+        ? `${value.slice(0, PARAMETER_VALUE_LIMIT - 1)}…`
+        : value;
+}
+
 /**
  * A configured instance of an object type. Instances are immutable: edits
  * return a new instance, which keeps reactive updates predictable.
@@ -49,19 +83,19 @@ export class PipelineNode {
         return [...this.issues, ...this.object_type.validate_ports(input_links, output_links)];
     }
 
-    get summary(): string {
-        const required_keys = this.object_type.required_properties.map((property) => property.name);
-        const visible_keys = required_keys.length
-            ? required_keys
-            : this.object_type.properties.slice(0, 2).map((property) => property.name);
-
-        return visible_keys
-            .map((key) => {
-                const value = this.properties[key];
-                const text = value === undefined || value === '' ? '—' : String(value);
-                return `${key}: ${text.length > 28 ? `${text.slice(0, 27)}…` : text}`;
-            })
-            .join(' · ');
+    /**
+     * Every configured field plus required fields that still need a value, so
+     * the card can show the whole configuration rather than a hand-picked
+     * subset. Undeclared values are ignored.
+     */
+    get parameters(): NodeParameter[] {
+        return this.object_type.properties
+            .filter((property) => property.required || this.properties[property.name] !== undefined)
+            .map((property) => ({
+                key: property.name,
+                label: property.label ?? property.name,
+                value: format_parameter_value(this.properties[property.name]),
+            }));
     }
 
     with_position(position: NodePosition): PipelineNode {

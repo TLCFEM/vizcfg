@@ -276,12 +276,6 @@ button {
     color: var(--warning);
 }
 
-.topbar__actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
 .button {
     display: inline-flex;
     align-items: center;
@@ -600,7 +594,8 @@ button {
 .node-card {
     position: absolute;
     width: 228px;
-    height: 108px;
+    /* Keep in sync with PIPELINE_NODE_HEIGHT in domain/graph.ts. */
+    height: 132px;
     padding: 12px 14px 11px 17px;
     border: 1px solid var(--border-strong);
     border-radius: 14px;
@@ -625,6 +620,12 @@ button {
 
 .node-card:active {
     cursor: grabbing;
+}
+
+/* Lift the card while its issue popover is open so neighbours cannot cover it. */
+.node-card:hover,
+.node-card:focus-within {
+    z-index: 3;
 }
 
 .node-card.is-selected {
@@ -831,10 +832,59 @@ button {
     white-space: nowrap;
 }
 
-.node-card__warning {
+/* Every configured field, packed into two small columns. The grid scrolls if a
+ * schema declares more fields than the card can show at once. */
+.node-card__params {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px 10px;
+    max-height: 70px;
+    margin-top: 7px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.node-card.is-invalid .node-card__params {
+    /* Leave the bottom-right corner free for the issue badge. */
+    max-height: 56px;
+}
+
+.node-card__param {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    line-height: 1.3;
+}
+
+.node-card__param-key {
+    flex: 0 1 auto;
+    overflow: hidden;
+    color: var(--text-faint);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.node-card__param-value {
+    flex: 1 1 auto;
+    overflow: hidden;
+    color: var(--text-muted);
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.node-card__issue {
     position: absolute;
     right: 12px;
     bottom: 8px;
+    z-index: 1;
+}
+
+.node-card__warning {
     padding: 2px 7px;
     border: 1px solid rgba(251, 113, 133, 0.32);
     border-radius: 999px;
@@ -843,6 +893,63 @@ button {
     font-size: 8.5px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+    cursor: help;
+    outline: none;
+}
+
+.node-card__warning:focus-visible {
+    box-shadow: 0 0 0 2px rgba(251, 113, 133, 0.35);
+}
+
+/* Hovering or focusing the badge lists the underlying validation messages. */
+.node-card__issue-popover {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 7px);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: max-content;
+    max-width: 230px;
+    padding: 8px 10px;
+    border: 1px solid rgba(251, 113, 133, 0.38);
+    border-radius: 8px;
+    background: var(--panel-solid);
+    box-shadow: var(--shadow-panel);
+    color: var(--text);
+    font-size: 10px;
+    letter-spacing: normal;
+    line-height: 1.4;
+    text-align: left;
+    text-transform: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px);
+    transition:
+        opacity 120ms ease,
+        transform 120ms ease,
+        visibility 120ms;
+    pointer-events: none;
+}
+
+.node-card__issue:hover .node-card__issue-popover,
+.node-card__issue:focus-within .node-card__issue-popover {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.node-card__issue-heading {
+    color: var(--danger-text);
+    font-size: 9px;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.node-card__issue-message {
+    color: var(--text-muted);
 }
 
 .port {
@@ -881,6 +988,107 @@ button {
         var(--shadow-panel),
         inset 0 1px 0 var(--inset-highlight);
     backdrop-filter: blur(20px);
+    transition:
+        opacity 160ms ease,
+        scale 160ms ease;
+}
+
+/* While an object is dragged out of the palette, tuck the floating panels away
+ * so they neither react to the pointer nor hide the canvas drop target. They
+ * fade back in as soon as the object is dropped or the drag is cancelled. */
+body.is-palette-dragging .floating-panel {
+    opacity: 0;
+    scale: 0.98;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .floating-panel {
+        transition: none;
+    }
+}
+
+/* Right-hand stack keeps the workspace menu above the object inspector. */
+.canvas-sidebar {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    width: 344px;
+    max-height: calc(100% - 36px);
+    pointer-events: none;
+}
+
+.canvas-sidebar > * {
+    pointer-events: auto;
+}
+
+.canvas-sidebar .floating-panel {
+    position: relative;
+    inset: auto;
+    width: 100%;
+}
+
+.canvas-sidebar > .canvas-menu {
+    flex: 0 0 auto;
+}
+
+.canvas-sidebar > .inspector {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+}
+
+.canvas-menu {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.canvas-menu__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+}
+
+.canvas-menu__heading {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.canvas-menu__eyebrow {
+    color: var(--text-faint);
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.canvas-menu__schema {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvas-menu__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0 14px 14px;
+}
+
+.canvas-menu__actions .button {
+    width: 100%;
 }
 
 .palette {
@@ -933,8 +1141,10 @@ button {
     font-weight: 600;
 }
 
-.palette__fold {
+.palette__fold,
+.panel-fold {
     display: grid;
+    flex: 0 0 auto;
     width: 24px;
     height: 24px;
     padding: 0;
@@ -952,7 +1162,8 @@ button {
         color 100ms ease;
 }
 
-.palette__fold:hover {
+.palette__fold:hover,
+.panel-fold:hover {
     border-color: var(--border-strong);
     background: var(--surface-hover);
     color: var(--text);
@@ -1878,7 +2089,7 @@ body.is-palette-dragging * {
         width: 250px;
     }
 
-    .inspector {
+    .canvas-sidebar {
         width: 300px;
     }
 
@@ -1909,7 +2120,7 @@ body.is-palette-dragging * {
         max-height: 210px;
     }
 
-    .inspector {
+    .canvas-sidebar {
         top: auto;
         right: 12px;
         bottom: 12px;

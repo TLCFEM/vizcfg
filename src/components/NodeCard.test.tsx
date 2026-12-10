@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 describe('NodeCard', () => {
-    it('shows the label, type, summary and position', () => {
+    it('shows the label, type, parameters and position', () => {
         const { card, container } = mount({
             node: make_node('node', transform_type, { x: 42, y: 84 }, { expression: 'item.id' }),
         });
@@ -94,9 +94,42 @@ describe('NodeCard', () => {
         expect(card.style.top).toBe('84px');
         expect(container.querySelector('.node-card__label')?.textContent).toBe('node');
         expect(container.querySelector('.node-card__type')?.textContent).toBe('Map');
-        expect(container.querySelector('.node-card__summary')?.textContent).toBe(
-            'expression: item.id',
+        expect(container.querySelector('.node-card__param-key')?.textContent).toBe('expression');
+        expect(container.querySelector('.node-card__param-value')?.textContent).toBe('item.id');
+    });
+
+    it('lists every configured parameter, including optional ones', () => {
+        const with_optional = make_type({
+            type: 'configured',
+            name: 'Configured',
+            description: 'Configured object.',
+            required: [{ name: 'expression', type: 'text' }],
+            optional: [
+                { name: 'limit', type: 'number' },
+                { name: 'verbose', type: 'boolean' },
+            ],
+        });
+        const { container } = mount({
+            node: make_node(
+                'node',
+                with_optional,
+                { x: 0, y: 0 },
+                {
+                    expression: 'item.id',
+                    limit: 3,
+                    verbose: true,
+                },
+            ),
+        });
+        const keys = [...container.querySelectorAll('.node-card__param-key')].map(
+            (element) => element.textContent,
         );
+        const values = [...container.querySelectorAll('.node-card__param-value')].map(
+            (element) => element.textContent,
+        );
+
+        expect(keys).toEqual(['expression', 'limit', 'verbose']);
+        expect(values).toEqual(['item.id', '3', 'true']);
     });
 
     it('shows the slot capacity and marks multi-slot types', () => {
@@ -166,6 +199,22 @@ describe('NodeCard', () => {
         });
 
         expect(container.querySelector('.node-card__warning')?.textContent).toBe('1 issue');
+    });
+
+    it('lists the issue messages in a hover popover', () => {
+        const issues = [
+            { key: 'expression', message: 'Expression is required.' },
+            { key: 'inputs', message: 'Needs an input.' },
+        ];
+        const { container } = mount({ issues });
+        const warning = container.querySelector<HTMLElement>('.node-card__warning')!;
+        const popover = container.querySelector<HTMLElement>('.node-card__issue-popover')!;
+
+        expect(popover.getAttribute('role')).toBe('tooltip');
+        expect(warning.getAttribute('aria-describedby')).toBe(popover.id);
+        expect(popover.textContent).toContain('2 issues');
+        expect(popover.textContent).toContain('Expression is required.');
+        expect(popover.textContent).toContain('Needs an input.');
     });
 
     it('calls out a cycle explicitly', () => {

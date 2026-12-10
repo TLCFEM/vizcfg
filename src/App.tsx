@@ -1,27 +1,73 @@
-import { createSignal } from 'solid-js';
-import logo from './logo.svg';
+import { onSettled } from 'solid-js';
+import Canvas from './components/Canvas';
+import ConnectionToolbar from './components/ConnectionToolbar';
+import ExportDialog from './components/ExportDialog';
+import Inspector from './components/Inspector';
+import Palette from './components/Palette';
+import { create_connection_tool } from './domain/connection-tool';
+import { create_pipeline_controller } from './domain/pipeline';
 import './App.css';
 
 export default function App() {
-  const [count, setCount] = createSignal(0);
+    const controller = create_pipeline_controller();
+    const connection_tool = create_connection_tool(controller);
 
-  return (
-    <header class="header">
-      <img src={logo} class="logo" alt="Solid logo" />
-      <p>
-        Edit <code>src/App.tsx</code> and save to reload.
-      </p>
-      <button class="increment" onClick={() => setCount(count() + 1)}>
-        Clicks: {count()}
-      </button>
-      <a
-        class="link"
-        href="https://v2.solidjs.com/"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Learn Solid
-      </a>
-    </header>
-  );
+    onSettled(() => {
+        const handle_key_down = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                connection_tool.cancel();
+            }
+        };
+
+        window.addEventListener('keydown', handle_key_down);
+        return () => window.removeEventListener('keydown', handle_key_down);
+    });
+
+    return (
+        <div class="app-shell">
+            <header class="topbar">
+                <div class="brand">
+                    <span class="brand__mark">⇄</span>
+                    <div>
+                        <h1>Pipeline Config Studio</h1>
+                        <p>Visual configuration generator</p>
+                    </div>
+                </div>
+
+                <label class="pipeline-name">
+                    <span>Pipeline name</span>
+                    <input
+                        value={controller.pipeline_name()}
+                        onInput={(event) => controller.set_pipeline_name(event.currentTarget.value)}
+                    />
+                </label>
+
+                <div class="stats" aria-label="Pipeline statistics">
+                    <span class="stat">
+                        <strong>{String(controller.stats().nodes)}</strong> objects
+                    </span>
+                    <span class="stat">
+                        <strong>{String(controller.stats().links)}</strong> links
+                    </span>
+                    <span class={['stat', { 'stat--warning': controller.stats().invalid > 0 }]}>
+                        <strong>{String(controller.stats().invalid)}</strong> invalid
+                    </span>
+                </div>
+
+                <div class="topbar__actions">
+                    <ExportDialog controller={controller} />
+                    <button type="button" class="button" onClick={() => controller.reset()}>
+                        Reset
+                    </button>
+                </div>
+            </header>
+
+            <main class="workspace">
+                <Canvas controller={controller} tool={connection_tool} />
+                <Palette />
+                <Inspector controller={controller} />
+                <ConnectionToolbar tool={connection_tool} />
+            </main>
+        </div>
+    );
 }

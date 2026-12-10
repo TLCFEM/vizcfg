@@ -13,6 +13,7 @@ interface IndexProps<T> {
 export function Index<T>(props: IndexProps<T>): JSX.Element {
     return (
         <For each={props.each} keyed={false}>
+            {/* eslint-disable-next-line solid/reactivity -- accessors are forwarded to Ark UI */}
             {(item, index) => props.children(item, () => index)}
         </For>
     );

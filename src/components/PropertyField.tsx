@@ -54,7 +54,7 @@ export default function PropertyField(props: PropertyFieldProps) {
 
                 <Show when={props.property.type === 'text' || props.property.type === 'json'}>
                     <Field.Textarea
-                        /* Ark UI is compiled against Solid 1, so its class prop must stay a string. */
+                        /* eslint-disable-next-line solid/prefer-structured-class -- Ark UI needs a string class */
                         class={`property-input property-input--textarea${
                             props.property.type === 'json' ? ' property-input--code' : ''
                         }`}

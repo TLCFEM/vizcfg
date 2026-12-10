@@ -491,13 +491,30 @@ export function deduplicate_edges(edges: Edge[]): Edge[] {
     });
 }
 
-export function edge_path(from: Point, to: Point): string {
+function edge_controls(from: Point, to: Point): { first: Point; second: Point } {
     const horizontal_offset = Math.max(54, Math.abs(to.x - from.x) * 0.42);
     const sign = to.x >= from.x ? 1 : -1;
-    const first_control = { x: from.x + horizontal_offset * sign, y: from.y };
-    const second_control = { x: to.x - horizontal_offset * sign, y: to.y };
 
-    return `M ${from.x} ${from.y} C ${first_control.x} ${first_control.y}, ${second_control.x} ${second_control.y}, ${to.x} ${to.y}`;
+    return {
+        first: { x: from.x + horizontal_offset * sign, y: from.y },
+        second: { x: to.x - horizontal_offset * sign, y: to.y },
+    };
+}
+
+export function edge_path(from: Point, to: Point): string {
+    const { first, second } = edge_controls(from, to);
+
+    return `M ${from.x} ${from.y} C ${first.x} ${first.y}, ${second.x} ${second.y}, ${to.x} ${to.y}`;
+}
+
+/** Point halfway along the same cubic curve used to draw the link. */
+export function edge_midpoint(from: Point, to: Point): Point {
+    const { first, second } = edge_controls(from, to);
+
+    return {
+        x: (from.x + 3 * first.x + 3 * second.x + to.x) / 8,
+        y: (from.y + 3 * first.y + 3 * second.y + to.y) / 8,
+    };
 }
 
 export function topological_order(nodes: PipelineNode[], edges: Edge[]): PipelineNode[] {

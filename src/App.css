@@ -330,6 +330,41 @@ button {
         stroke-width 120ms ease;
 }
 
+.canvas-link__hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 18;
+    pointer-events: none;
+    cursor: pointer;
+}
+
+.canvas-links.is-selecting .canvas-link__hit,
+.canvas-links.is-unlinking .canvas-link__hit {
+    pointer-events: stroke;
+}
+
+.canvas-links.is-selecting .canvas-link:hover {
+    stroke: #7dd3fc;
+    filter: drop-shadow(0 0 5px rgba(125, 211, 252, 0.4));
+}
+
+.canvas-link.is-selected {
+    stroke: var(--accent);
+    stroke-width: 3;
+    filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
+}
+
+.canvas-link.is-invalid {
+    stroke: var(--danger);
+    stroke-dasharray: 7 5;
+    filter: drop-shadow(0 0 5px rgba(251, 113, 133, 0.45));
+}
+
+.canvas-link.is-invalid.is-selected {
+    stroke-width: 3;
+    filter: drop-shadow(0 0 7px rgba(251, 113, 133, 0.7));
+}
+
 .canvas-links.is-unlinking .canvas-link {
     pointer-events: stroke;
     cursor: pointer;
@@ -339,6 +374,31 @@ button {
     stroke: var(--danger);
     stroke-width: 4;
     filter: drop-shadow(0 0 6px rgba(251, 113, 133, 0.55));
+}
+
+.link-delete {
+    position: absolute;
+    z-index: 6;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid rgba(251, 113, 133, 0.6);
+    border-radius: 50%;
+    background: #1a1220;
+    color: #fda4af;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    transform-origin: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+.link-delete:hover {
+    border-color: rgba(251, 113, 133, 0.95);
+    background: rgba(251, 113, 133, 0.22);
+    color: #fff1f2;
 }
 
 .canvas-hint {
@@ -482,7 +542,16 @@ button {
 }
 
 .node-card.is-invalid {
-    border-color: rgba(251, 113, 133, 0.58);
+    border-color: rgba(251, 113, 133, 0.72);
+    box-shadow:
+        0 0 0 1px rgba(251, 113, 133, 0.24),
+        0 18px 38px rgba(0, 0, 0, 0.34),
+        0 0 26px rgba(251, 113, 133, 0.18);
+}
+
+.node-card.is-invalid .node-card__accent {
+    background: var(--danger);
+    box-shadow: 0 0 12px rgba(251, 113, 133, 0.6);
 }
 
 .node-card--endpoint {

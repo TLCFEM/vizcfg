@@ -20,7 +20,6 @@ interface DragState {
     pointer_id: number;
     offset_x: number;
     offset_y: number;
-    canvas: HTMLElement;
 }
 
 export default function NodeCard(props: NodeCardProps) {
@@ -40,8 +39,7 @@ export default function NodeCard(props: NodeCardProps) {
             return;
         }
 
-        const canvas = card_ref?.closest('.canvas-surface') as HTMLElement | null;
-        if (!canvas || !card_ref) {
+        if (!card_ref) {
             return;
         }
 
@@ -50,7 +48,6 @@ export default function NodeCard(props: NodeCardProps) {
             pointer_id: event.pointerId,
             offset_x: pointer.x - current_node.position.x,
             offset_y: pointer.y - current_node.position.y,
-            canvas,
         };
 
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -64,12 +61,12 @@ export default function NodeCard(props: NodeCardProps) {
         }
 
         const pointer = props.to_content_point(event.clientX, event.clientY);
-        const max_x = Math.max(8, drag_state.canvas.clientWidth - 236);
-        const max_y = Math.max(8, drag_state.canvas.clientHeight - 116);
 
+        // The canvas is unbounded: objects can be dragged past the current
+        // viewport and reached again by panning.
         props.on_move(node().id, {
-            x: Math.min(max_x, Math.max(8, pointer.x - drag_state.offset_x)),
-            y: Math.min(max_y, Math.max(8, pointer.y - drag_state.offset_y)),
+            x: Math.round(pointer.x - drag_state.offset_x),
+            y: Math.round(pointer.y - drag_state.offset_y),
         });
     }
 

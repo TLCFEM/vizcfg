@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { PipelineController } from '../domain/pipeline';
 import type { ConnectionTool } from '../domain/connection-tool';
-import { edge_path, resolve_edge_ports, type Point } from '../domain/graph';
+import { edge_midpoint, edge_path, resolve_edge_ports, type Point } from '../domain/graph';
 import NodeCard from './NodeCard';
 import { read_node_drag_data } from './drag-drop';
 
@@ -40,6 +40,21 @@ export default function Canvas(props: CanvasProps) {
 
     const edge_ports = createMemo(() =>
         resolve_edge_ports(props.controller.edges(), props.controller.nodes()),
+    );
+
+    const selected_link_ports = createMemo(() => {
+        const link = props.tool.selected_link();
+        return link ? edge_ports().get(link.id) : undefined;
+    });
+
+    const invalid_node_ids = createMemo(
+        () =>
+            new Set(
+                props.controller
+                    .nodes()
+                    .filter((node) => !node.is_builtin && !node.is_valid)
+                    .map((node) => node.id),
+            ),
     );
 
     const link_counts = createMemo(() => {
@@ -256,7 +271,13 @@ export default function Canvas(props: CanvasProps) {
                 }}
             >
                 <svg
-                    class={['canvas-links', { 'is-unlinking': props.tool.mode() === 'unlink' }]}
+                    class={[
+                        'canvas-links',
+                        {
+                            'is-unlinking': props.tool.mode() === 'unlink',
+                            'is-selecting': props.tool.mode() === 'select',
+                        },
+                    ]}
                     aria-hidden="true"
                 >
                     <defs>
@@ -274,20 +295,59 @@ export default function Canvas(props: CanvasProps) {
                     <For each={props.controller.edges()}>
                         {(edge) => {
                             const ports = () => edge_ports().get(edge.id);
+                            const selected = () => props.tool.selected_link()?.id === edge.id;
+                            const invalid = () =>
+                                invalid_node_ids().has(edge.from) ||
+                                invalid_node_ids().has(edge.to);
 
                             return (
                                 <Show when={ports()}>
-                                    <path
-                                        class="canvas-link"
-                                        d={edge_path(ports()!.from, ports()!.to)}
-                                        marker-end="url(#pipeline-arrow)"
-                                        onClick={() => props.tool.handle_edge_click(edge.id)}
-                                    />
+                                    <g>
+                                        <path
+                                            class="canvas-link__hit"
+                                            d={edge_path(ports()!.from, ports()!.to)}
+                                            onClick={() => props.tool.handle_edge_click(edge.id)}
+                                        />
+                                        <path
+                                            class={[
+                                                'canvas-link',
+                                                {
+                                                    'is-selected': selected(),
+                                                    'is-invalid': invalid(),
+                                                },
+                                            ]}
+                                            d={edge_path(ports()!.from, ports()!.to)}
+                                            marker-end="url(#pipeline-arrow)"
+                                        />
+                                    </g>
                                 </Show>
                             );
                         }}
                     </For>
                 </svg>
+
+                <Show when={selected_link_ports()}>
+                    {(ports) => (
+                        <button
+                            type="button"
+                            class="link-delete"
+                            title="Delete link"
+                            aria-label="Delete link"
+                            style={{
+                                left: `${edge_midpoint(ports().from, ports().to).x}px`,
+                                top: `${edge_midpoint(ports().from, ports().to).y}px`,
+                                transform: `translate(-50%, -50%) scale(${1 / scale()})`,
+                            }}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                props.tool.delete_selected_link();
+                            }}
+                        >
+                            ×
+                        </button>
+                    )}
+                </Show>
 
                 <For each={props.controller.nodes()} keyed={false}>
                     {(node) => (

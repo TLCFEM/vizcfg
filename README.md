@@ -38,13 +38,16 @@ Open the URL printed by Vite (default `http://localhost:3000`).
 ## UI layout
 
 - **Canvas** — the full workspace. It starts empty; objects are dragged here
-  from the library. Scroll to zoom and drag the background to pan.
+  from the library. The canvas is unbounded, so objects can be placed anywhere
+  and reached again by panning. Scroll to zoom and drag the background to pan.
 - **Object library** — a floating, collapsible Ark UI tree grouped by category.
   Every non-built-in object type in `src/object-types/` appears automatically.
 - **Inspector** — a floating panel for the selected object. It renders required
   and optional property fields from the object type definition.
 - **Connection toolbar** — a floating bottom toolbar with three modes:
-    - **Arrange** — drag objects and select them for editing.
+    - **Arrange** — drag objects and select them for editing. Click a link to
+      select it; a small × button appears on the link to delete it. Clicking the
+      canvas clears the selection.
     - **Link** — click an object with an output port, then a compatible object
       with an input port.
     - **Unlink** — click a highlighted link in the canvas to remove it.
@@ -149,7 +152,8 @@ The inspector supports `string`, `text`, `password`, `number`, `boolean`,
 Validation is intentionally lightweight: required values, numeric ranges,
 valid JSON, and select membership. Invalid values do not remove an object from
 the canvas; they are surfaced on the card and in the inspector so the user can
-finish the configuration.
+finish the configuration. Invalid objects get a red border and warning glow,
+and links attached to an invalid object are drawn as dashed red curves.
 
 ### Inheritance
 

@@ -1,56 +1,314 @@
-## Solid `bare` template
+# Pipeline Config Studio
 
-The smallest useful Solid 2.0 app: `solid-js` + `@solidjs/web`, no router, no server dependencies.
+A first-draft visual generator for directed pipeline configuration files. Drop
+objects from a floating library onto a canvas, wire them together, edit their
+properties, and export the result as YAML or JSON.
 
-**Deployment contract:** `vite build` emits a purely static site — deploy `dist/client` to any static host. No server, no `start` script: Node hosts that run `npm start` after building (Firebase App Hosting, most buildpacks) need either the platform's static product or the SSR flip — see `basic`'s README. The client ships only Solid and your component.
+The application is built with **Solid 2**, **headless Ark UI**, and **pnpm**.
+It uses a small compatibility layer so Ark UI 5 (which is compiled against
+Solid 1.x) can run on Solid 2 without affecting application code.
 
-## How it works
+## Status
 
-There is no `index.html` and no mount file. `@solidjs/vite-plugin`'s turnkey mode (`start: true` in `vite.config.ts`) generates the entries around two conventions:
+This is an intentionally small first draft. The object model, graph editing,
+and dynamic property UI are real; the pipeline is not executed, expressions are
+stored as text placeholders, and configuration is generated locally in the
+browser. Later specifications can replace these placeholders without changing
+the overall architecture.
 
-- **`src/App.tsx`** — the app. A plain default-exported component; everything you build lives under it.
-- **`src/Document.tsx`** — the document shell, the new `index.html`. It renders the full `<html>` and is where head tags go (title, meta, favicon). It is compiled only into the prerendered static shell and adds **zero client-side JS**. Delete it to fall back to the plugin's built-in shell.
-
-`vite build` prerenders the shell into `dist/client/index.html` and emits the client assets alongside it.
-
-## Usage
-
-Those templates dependencies are maintained via [pnpm](https://pnpm.io) via `pnpm up -Lri`.
-
-This is the reason you see a `pnpm-lock.yaml`. That being said, any package manager will work. This file can be safely be removed once you clone a template.
+## Quick start
 
 ```bash
-$ npm install # or pnpm install or yarn install
+pnpm install
+pnpm dev
 ```
 
-### Learn more on the [Solid Website](https://solidjs.com) and come chat with us on our [Discord](https://discord.com/invite/solidjs)
+Open the URL printed by Vite (default `http://localhost:3000`).
 
-## Available Scripts
+| Script              | Purpose                                  |
+| ------------------- | ---------------------------------------- |
+| `pnpm dev`          | Start the Vite development server        |
+| `pnpm build`        | Build the static site into `dist/client` |
+| `pnpm preview`      | Preview the production build             |
+| `pnpm typecheck`    | Run `tsc --noEmit`                       |
+| `pnpm lint`         | Run Oxlint with the Solid 2 rule set     |
+| `pnpm format`       | Format the repository with Prettier      |
+| `pnpm format:check` | Verify formatting without writing files  |
 
-In the project directory, you can run:
+## UI layout
 
-### `npm run dev`
+- **Canvas** — the full workspace. The built-in `Source` and `Sink` endpoints
+  are always present. Objects are dragged here from the library.
+- **Object library** — a floating, collapsible Ark UI tree grouped by category.
+  Every non-built-in object type in `src/object-types/` appears automatically.
+- **Inspector** — a floating panel for the selected object. It renders required
+  and optional property fields from the object type definition.
+- **Connection toolbar** — a floating bottom toolbar with three modes:
+    - **Arrange** — drag objects and select them for editing.
+    - **Link** — click an object with an output port, then a compatible object
+      with an input port.
+    - **Unlink** — click a highlighted link in the canvas to remove it.
+- **Export YAML** — opens a dialog with the generated configuration. The same
+  data can be copied to the clipboard or downloaded as `pipeline.yaml`.
 
-Runs the app in the development mode.<br>
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+The toolbar reports rejected operations (duplicate links, cycles, missing
+ports) inline. `Esc` returns to Arrange mode.
 
-The page will reload if you make edits.<br>
+## Architecture
 
-### `npm run build`
+```text
+src/
+├── App.tsx                     application shell and layout
+├── App.css                     layout, canvas, panels, and toolbar styles
+├── Document.tsx                static HTML shell and document metadata
+├── compat/                     Solid 1.x compatibility layer for Ark UI
+├── components/
+│   ├── Canvas.tsx              drop target, SVG links, node rendering
+│   ├── ConnectionToolbar.tsx   manual link editing controls
+│   ├── ExportDialog.tsx        Ark UI dialog with YAML output
+│   ├── Inspector.tsx           selected object editor
+│   ├── NodeCard.tsx            draggable object card and ports
+│   ├── Palette.tsx             Ark UI tree of available object types
+│   ├── PropertyField.tsx       dynamic property controls
+│   ├── ark-ui.ts               typed façade around Ark UI components
+│   └── drag-drop.ts            palette-to-canvas drag payload
+├── domain/
+│   ├── config.ts               graph -> configuration serialization
+│   ├── connection-tool.ts      link-editing state machine
+│   ├── graph.ts                ports, edges, auto-linking, cycle checks
+│   ├── node.ts                 immutable configured node instances
+│   ├── object-type.ts          object model, registry, YAML loader
+│   └── pipeline.ts             reactive pipeline controller
+└── object-types/               data-driven object definitions
+    ├── sources/
+    ├── transforms/
+    └── sinks/
+```
 
-Builds the static production site to `dist/client`.
+The domain layer has no UI dependencies. Components read signals from the
+pipeline controller and call its actions; the controller owns all graph state.
 
-### `npm run serve`
+## Object model
 
-Serves the production build locally.
+Every available object is described by a YAML or JSON file. Files are loaded
+eagerly with `import.meta.glob`, so adding a file is enough to add an object
+type to the library.
 
-## The `ssr` flip
+```yaml
+id: map
+name: Map Fields
+role: transform
+category: Transforms
+icon: ⇄
+color: '#f97316'
+description: Reshape records with a mapping expression.
+properties:
+    - key: expression
+      label: Mapping expression
+      type: text
+      required: true
+      default: '({ id: item.id, name: item.title })'
+      description: Expression that returns the output record.
+    - key: drop_unmapped
+      label: Drop unmapped fields
+      type: boolean
+      required: false
+      default: true
+```
 
-Streaming SSR is one boolean: add `ssr: true` next to `start: true` in `vite.config.ts`. `src/App.tsx` and `src/Document.tsx` carry over unchanged: `<HydrationScript />` is already in place in the Document (in client mode it is stripped from the static shell). The build then emits a request handler to `dist/server` instead of a purely static site; to run it on Node, use `start: { nodeServer: true }` so the build also emits a ready-to-run `dist/server/node.js` (`fullstack`'s README covers deployment).
+### Roles
 
-## Growing out of `bare`
+The role determines which ports an object exposes and which class is created:
 
-- **A router, file-system routes, per-page titles, and testing** come with the `basic` template — same structure, more floors.
-- **A server** (data loading, mutations, sessions, API routes) is the `fullstack` template.
+| Role        | Class                 | Input | Output | Purpose              |
+| ----------- | --------------------- | ----- | ------ | -------------------- |
+| `source`    | `SourceObjectType`    | no    | yes    | Pipeline entry point |
+| `transform` | `TransformObjectType` | yes   | yes    | Processing step      |
+| `sink`      | `SinkObjectType`      | yes   | no     | Pipeline exit point  |
 
-## This project was created with the [Solid CLI](https://github.com/solidjs-community/solid-cli)
+`ObjectType` is the shared base class. It validates the schema, exposes
+required and optional properties, creates defaults, coerces values, and
+validates configured values. `ObjectTypeRegistry` owns the loaded types and
+provides category grouping for the library.
+
+### Property types
+
+The inspector supports `string`, `text`, `password`, `number`, `boolean`,
+`select`, and `json`. Each definition can also provide `placeholder`,
+`description`, `default`, and number `min`/`max`/`step` values.
+
+Validation is intentionally lightweight: required values, numeric ranges,
+valid JSON, and select membership. Invalid values do not remove an object from
+the canvas; they are surfaced on the card and in the inspector so the user can
+finish the configuration.
+
+### Inheritance
+
+Object type files may include `extends: <type-id>`. Properties are merged by
+key (the child wins), and circular inheritance is rejected. This keeps shared
+fields such as authentication options in one definition.
+
+### Built-in endpoints
+
+`builtin.source` and `builtin.sink` are defined in code rather than YAML. They
+live in the node list but are excluded from the object library. Endpoints are
+pinned to the sides of the canvas and cannot be moved or deleted.
+
+## Nodes and graph rules
+
+`PipelineNode` is immutable. Moving, renaming, or editing a property returns a
+new node instance, which is stored in a Solid signal by
+`create_pipeline_controller`.
+
+An edge is a simple `{ id, from, to }` record. The graph stays acyclic by
+checking reachability before inserting a link.
+
+### Automatic links
+
+Dropping a new object calls `auto_connect`:
+
+1. Find the nearest upstream object whose output port is within the snap radius
+   of the new object's input port.
+2. Find the nearest downstream object whose input port is within the snap
+   radius of the new object's output port.
+3. If an object is missing, fall back to the built-in `Source` or `Sink`.
+4. Remove a direct source-to-sink edge when the new object replaces it.
+5. Reject edges that would create a cycle.
+
+The fallback guarantees that the first dropped object becomes:
+
+```text
+Source -> new object -> Sink
+```
+
+### Manual links
+
+The Link mode uses the same port rules as auto-linking. A manual link is
+rejected when:
+
+- either object is missing;
+- the source has no output port or the target has no input port;
+- the objects are the same;
+- the link already exists;
+- the objects are already connected indirectly;
+- the link would create a cycle.
+
+Unlink mode removes a stored edge by id. Deleting an object also removes its
+incident edges and reconnects its upstream and downstream neighbours when that
+does not create a cycle.
+
+## Reactive state
+
+`create_pipeline_controller` exposes read-only accessors and actions:
+
+```ts
+nodes();
+edges();
+selected_node();
+stats();
+add_node(type_id, center);
+move_node(id, position);
+update_property(id, key, value);
+add_link(from_id, to_id);
+remove_link(edge_id);
+delete_node(id);
+export_config();
+```
+
+The UI never mutates arrays or node instances directly. `create_connection_tool`
+adds the Link/Unlink state machine on top of the controller and keeps pending
+source selection, status messages, and mode transitions out of the graph model.
+
+## Configuration output
+
+`generate_config` orders reachable nodes with a topological sort and emits:
+
+```yaml
+name: Untitled pipeline
+version: 1
+entry: builtin.source
+exit: builtin.sink
+nodes:
+    - id: builtin.source
+      type: builtin.source
+      label: Source
+      properties: {}
+    - id: map-2f34a1c0
+      type: map
+      label: Map Fields 1
+      properties:
+          expression: '({ id: item.id, name: item.title })'
+          drop_unmapped: true
+    - id: builtin.sink
+      type: builtin.sink
+      label: Sink
+      properties: {}
+edges:
+    - from: builtin.source
+      to: map-2f34a1c0
+    - from: map-2f34a1c0
+      to: builtin.sink
+```
+
+JSON output uses the same shape with four-space indentation. JSON-typed
+properties are parsed when valid; otherwise the original text is preserved so
+the user can see and fix the error.
+
+## Extending the object library
+
+1. Add a YAML or JSON file under `src/object-types/`.
+2. Give it a unique `id`, a `role`, a `category`, and at least one property.
+3. Optionally set `extends` to inherit from another type.
+4. Restart or let Vite reload; the file is picked up by `import.meta.glob`.
+
+No registry edit, palette edit, or component change is required.
+
+To add a new property control, extend `PropertyDefinition` and the relevant
+branch in `PropertyField.tsx`. To add a new object role, add a class in
+`object-type.ts`, update `create_object_type`, and add a role rule to the graph
+validation if its ports differ.
+
+## Solid 2 and Ark UI compatibility
+
+Ark UI 5.40 is compiled against Solid 1.x. Its internals rely on APIs that were
+removed or reshaped in Solid 2, including one-argument `createEffect`, `on`,
+`onMount`, `mergeProps`, `splitProps`, `Index`, and optional contexts that
+return `undefined`.
+
+`vite-plugin-solid2-compat.ts` redirects imports from packages under
+`node_modules/@ark-ui`, `@zag-js`, and `@solid-primitives` to `src/compat/`.
+Application code continues to import the real `solid-js` and `@solidjs/web`.
+
+The compatibility layer:
+
+- maps one-argument effects to Solid 2 `createTrackedEffect`;
+- collects `onCleanup` calls made inside effects;
+- emulates Solid 1 `on`, `onMount`, `mergeProps`, `splitProps`, `batch`,
+  `createComputed`, and `Index`;
+- restores the Solid 1 context object shape (`{ Provider, id }`) and optional
+  context semantics.
+
+The plugin must stay **before** the Solid plugin in `vite.config.ts`, and Ark
+packages are excluded from dependency pre-bundling so the redirect applies.
+This is a deliberate bridge for the first draft, not a permanent fork of Ark.
+
+## Conventions
+
+- Variables, functions, and file exports use `snake_case`.
+- Classes and types use `CamelCase`; Solid components use `PascalCase`.
+- Four-space indentation, single quotes, semicolons, 100-character print width.
+- No writes inside memos, effect computations, or component bodies.
+- Props are read through the props object; they are not destructured.
+
+Run `pnpm format`, `pnpm typecheck`, and `pnpm lint` before committing.
+
+## Known limitations
+
+- Pipeline execution, validation of expression syntax, persistence, upload,
+  and import of existing configuration files are not implemented.
+- The canvas uses a static, unscrollable coordinate space sized to the viewport.
+- Links are automatically routed with a fixed cubic curve; there is no manual
+  re-routing or edge dragging.
+- Object type loading is eager; a large library would benefit from lazy loading.
+- Ark UI's Solid 1 typings are wrapped by `src/components/ark-ui.ts`; vendor
+  types are not modified.

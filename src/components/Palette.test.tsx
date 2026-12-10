@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import Palette from './Palette';
-import { NODE_TYPE_MIME } from './drag-drop';
+import { PALETTE_DRAG_END, type PaletteDragDetail } from './drag-drop';
 import { object_type_registry } from '../domain/object-type';
 import { create_schema_controller, type SchemaController } from '../domain/schema';
 
@@ -21,6 +21,7 @@ afterEach(() => {
     for (const dispose of disposers.splice(0)) {
         dispose();
     }
+    document.body.classList.remove('is-palette-dragging');
     document.body.innerHTML = '';
 });
 
@@ -79,25 +80,104 @@ describe('Palette', () => {
         expect(merge_body.classList.contains('palette-item__body--multi')).toBe(true);
     });
 
-    it('starts a drag with the object type id', () => {
+    it('drags an object onto the canvas with pointer events', () => {
         const container = mount();
         const item = container.querySelector<HTMLElement>('.palette-item__body')!;
-        const stored = new Map<string, string>();
-        const data_transfer = {
-            effectAllowed: 'none',
-            setData(type: string, value: string) {
-                stored.set(type, value);
-            },
-            getData(type: string) {
-                return stored.get(type) ?? '';
-            },
-        } as unknown as DataTransfer;
-        const event = new Event('dragstart', { bubbles: true });
-        Object.defineProperty(event, 'dataTransfer', { value: data_transfer });
+        const expected = object_type_registry.role_groups()[0].types[0];
+        const events: PaletteDragDetail[] = [];
+        const listener = (event: Event) => {
+            events.push((event as CustomEvent<PaletteDragDetail>).detail);
+        };
+        window.addEventListener(PALETTE_DRAG_END, listener);
 
-        item.dispatchEvent(event);
+        item.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 10,
+                clientY: 10,
+                pointerId: 1,
+            }),
+        );
+        window.dispatchEvent(
+            new PointerEvent('pointermove', { clientX: 40, clientY: 30, pointerId: 1 }),
+        );
 
-        expect(stored.get(NODE_TYPE_MIME)).toBe(object_type_registry.role_groups()[0].types[0].id);
+        const ghost = document.querySelector('.palette-drag-ghost');
+        expect(ghost).not.toBeNull();
+        expect(ghost?.textContent).toContain(expected.name);
+
+        window.dispatchEvent(
+            new PointerEvent('pointerup', { clientX: 240, clientY: 180, pointerId: 1 }),
+        );
+
+        expect(events).toHaveLength(1);
+        expect(events[0].type_id).toBe(expected.id);
+        expect(events[0].client_x).toBe(240);
+        expect(events[0].client_y).toBe(180);
+        expect(events[0].cancelled).toBe(false);
+        expect(document.querySelector('.palette-drag-ghost')).toBeNull();
+        expect(document.body.classList.contains('is-palette-dragging')).toBe(false);
+
+        window.removeEventListener(PALETTE_DRAG_END, listener);
+    });
+
+    it('does not start a drag without pointer movement', () => {
+        const container = mount();
+        const item = container.querySelector<HTMLElement>('.palette-item__body')!;
+        const events: PaletteDragDetail[] = [];
+        const listener = (event: Event) => {
+            events.push((event as CustomEvent<PaletteDragDetail>).detail);
+        };
+        window.addEventListener(PALETTE_DRAG_END, listener);
+
+        item.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 10,
+                clientY: 10,
+                pointerId: 1,
+            }),
+        );
+        window.dispatchEvent(
+            new PointerEvent('pointerup', { clientX: 10, clientY: 10, pointerId: 1 }),
+        );
+
+        expect(events).toHaveLength(0);
+        expect(document.querySelector('.palette-drag-ghost')).toBeNull();
+
+        window.removeEventListener(PALETTE_DRAG_END, listener);
+    });
+
+    it('cancels a drag when the pointer is cancelled', () => {
+        const container = mount();
+        const item = container.querySelector<HTMLElement>('.palette-item__body')!;
+        const events: PaletteDragDetail[] = [];
+        const listener = (event: Event) => {
+            events.push((event as CustomEvent<PaletteDragDetail>).detail);
+        };
+        window.addEventListener(PALETTE_DRAG_END, listener);
+
+        item.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 10,
+                clientY: 10,
+                pointerId: 1,
+            }),
+        );
+        window.dispatchEvent(
+            new PointerEvent('pointermove', { clientX: 40, clientY: 30, pointerId: 1 }),
+        );
+        window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 }));
+
+        expect(events).toHaveLength(1);
+        expect(events[0].cancelled).toBe(true);
+        expect(document.querySelector('.palette-drag-ghost')).toBeNull();
+
+        window.removeEventListener(PALETTE_DRAG_END, listener);
     });
 
     it('does not render built-in endpoint types', () => {

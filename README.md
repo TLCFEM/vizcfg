@@ -48,7 +48,9 @@ Open the URL printed by Vite (default `http://localhost:3000`).
   non-built-in object in the loaded schema appears automatically. Each row
   shows its capacity as a compact badge (`1→1`, `3→1`, and so on); multi-slot
   objects get a highlighted badge and icon ring so they stand apart from
-  single-slot objects.
+  single-slot objects. Dragging uses pointer tracking rather than native HTML5
+  drag-and-drop, so the same gesture works in older Chromium, Firefox, and
+  touch browsers.
 - **Inspector** — a floating panel for the selected object. It renders the slot
   range and the required and optional fields declared by the schema.
 - **Connection toolbar** — a floating bottom toolbar with three modes:
@@ -103,7 +105,7 @@ src/
 │   ├── PropertyField.tsx       dynamic property controls
 │   ├── SettingsDialog.tsx      theme, workspace toggles, and schema upload
 │   ├── ark-ui.ts               typed façade around Ark UI components
-│   └── drag-drop.ts            palette-to-canvas drag payload
+│   └── drag-drop.ts            pointer-driven palette dragging and drag payloads
 ├── domain/
 │   ├── config.ts               graph -> configuration serialization
 │   ├── connection-tool.ts      link-editing state machine
@@ -410,7 +412,7 @@ reactive runtime as the app.
   geometry, layout, controller state, connection modes, settings, and config
   export.
 - `src/components/*.test.tsx` covers the settings dialog and schema upload,
-  object library updates, draggable payloads, and node cards.
+  object library updates, pointer-driven palette dragging, and node cards.
 - `src/test/factories.ts` builds types, nodes, and edges for tests; reusable
   setup lives in `src/test/setup.ts`.
 

@@ -10,7 +10,13 @@ import {
 } from '../domain/graph';
 import { GRID_SIZE, snap_center, snap_position, type CanvasSettings } from '../domain/settings';
 import NodeCard from './NodeCard';
-import { read_node_drag_data } from './drag-drop';
+import {
+    PALETTE_DRAG_END,
+    PALETTE_DRAG_MOVE,
+    PALETTE_DRAG_START,
+    read_node_drag_data,
+    type PaletteDragDetail,
+} from './drag-drop';
 
 interface CanvasProps {
     controller: PipelineController;
@@ -187,11 +193,62 @@ export default function Canvas(props: CanvasProps) {
 
         // The wheel listener must be non-passive so the canvas can own zooming.
         surface_ref.addEventListener('wheel', handle_wheel, { passive: false });
+        window.addEventListener(PALETTE_DRAG_START, handle_palette_drag_move);
+        window.addEventListener(PALETTE_DRAG_MOVE, handle_palette_drag_move);
+        window.addEventListener(PALETTE_DRAG_END, handle_palette_drag_end);
 
         return () => {
             surface_ref?.removeEventListener('wheel', handle_wheel);
+            window.removeEventListener(PALETTE_DRAG_START, handle_palette_drag_move);
+            window.removeEventListener(PALETTE_DRAG_MOVE, handle_palette_drag_move);
+            window.removeEventListener(PALETTE_DRAG_END, handle_palette_drag_end);
         };
     });
+
+    function pointer_inside_surface(client_x: number, client_y: number): boolean {
+        const rect = surface_ref?.getBoundingClientRect();
+        if (!rect) {
+            return false;
+        }
+
+        return (
+            client_x >= rect.left &&
+            client_x <= rect.right &&
+            client_y >= rect.top &&
+            client_y <= rect.bottom
+        );
+    }
+
+    function handle_palette_drag_move(event: Event): void {
+        const detail = (event as CustomEvent<PaletteDragDetail>).detail;
+        if (!detail) {
+            return;
+        }
+
+        set_drop_active(pointer_inside_surface(detail.client_x, detail.client_y));
+    }
+
+    function handle_palette_drag_end(event: Event): void {
+        const detail = (event as CustomEvent<PaletteDragDetail>).detail;
+        set_drop_active(false);
+
+        if (
+            !detail ||
+            detail.cancelled ||
+            !pointer_inside_surface(detail.client_x, detail.client_y)
+        ) {
+            return;
+        }
+
+        props.tool.cancel();
+        props.controller.add_node(
+            detail.type_id,
+            snap_center(
+                to_content_point(detail.client_x, detail.client_y),
+                props.settings.snap_to_grid(),
+            ),
+        );
+    }
 
     function handle_drag_over(event: DragEvent): void {
         event.preventDefault();

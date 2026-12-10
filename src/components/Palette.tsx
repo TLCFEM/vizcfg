@@ -1,8 +1,8 @@
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
 import { TreeView, createTreeCollection } from './ark-ui';
 import { object_type_registry, type ObjectTypeRegistry } from '../domain/object-type';
 import type { SchemaController } from '../domain/schema';
-import { write_node_drag_data } from './drag-drop';
+import { create_palette_drag, type PaletteDragPayload } from './drag-drop';
 
 interface PaletteNode {
     value: string;
@@ -24,6 +24,30 @@ interface PaletteProps {
 interface PaletteNodeProps {
     node: PaletteNode;
     index_path: number[];
+    on_drag_start: (
+        payload: PaletteDragPayload,
+        event: PointerEvent | MouseEvent,
+        pointer_id?: number,
+    ) => void;
+}
+
+function node_drag_payload(node: PaletteNode): PaletteDragPayload | null {
+    if (!node.type_id) {
+        return null;
+    }
+
+    return {
+        type_id: node.type_id,
+        label: node.label,
+        icon: node.icon ?? '',
+        color: node.color ?? '',
+        slots: node.slots ?? '',
+        multi: Boolean(node.multi),
+    };
+}
+
+function has_pointer_events(): boolean {
+    return typeof window !== 'undefined' && 'PointerEvent' in window;
 }
 
 function PaletteTreeNode(props: PaletteNodeProps) {
@@ -38,11 +62,23 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                                 'palette-item__body',
                                 { 'palette-item__body--multi': props.node.multi },
                             ]}
-                            draggable="true"
                             title={props.node.slot_summary}
-                            onDragStart={(event) => {
-                                if (event.dataTransfer && props.node.type_id) {
-                                    write_node_drag_data(event.dataTransfer, props.node.type_id);
+                            onPointerDown={(event) => {
+                                const payload = node_drag_payload(props.node);
+                                if (payload) {
+                                    props.on_drag_start(payload, event, event.pointerId);
+                                }
+                            }}
+                            onMouseDown={(event) => {
+                                // Browsers without PointerEvent never fire the
+                                // handler above, so keep a mouse fallback.
+                                if (has_pointer_events()) {
+                                    return;
+                                }
+
+                                const payload = node_drag_payload(props.node);
+                                if (payload) {
+                                    props.on_drag_start(payload, event);
                                 }
                             }}
                         >
@@ -81,6 +117,7 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                                 <PaletteTreeNode
                                     node={child}
                                     index_path={[...props.index_path, index()]}
+                                    on_drag_start={props.on_drag_start}
                                 />
                             )}
                         </For>
@@ -95,6 +132,8 @@ type PaletteGroups = ReturnType<ObjectTypeRegistry['role_groups']>;
 
 function PaletteLibrary(props: { groups: PaletteGroups }) {
     const groups = createMemo(() => props.groups);
+    const drag = create_palette_drag();
+    onCleanup(() => drag.cancel());
     const collection = createMemo(() =>
         createTreeCollection<PaletteNode>({
             nodeToValue: (node) => node.value,
@@ -130,7 +169,13 @@ function PaletteLibrary(props: { groups: PaletteGroups }) {
             <TreeView.Label class="visually-hidden">Object library</TreeView.Label>
             <TreeView.Tree class="palette-tree__tree">
                 <For each={collection().rootNode.children}>
-                    {(node, index) => <PaletteTreeNode node={node} index_path={[index()]} />}
+                    {(node, index) => (
+                        <PaletteTreeNode
+                            node={node}
+                            index_path={[index()]}
+                            on_drag_start={drag.start}
+                        />
+                    )}
                 </For>
             </TreeView.Tree>
         </TreeView.Root>

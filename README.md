@@ -103,7 +103,8 @@ palette, and reserved as the exported entry and exit identifiers.
   slot; there are cubic and orthogonal routing modes.
 - Automatic linking on drop connects the nearest compatible upstream and
   downstream objects within the snap radius, reusing the slot freed by an
-  inserted direct link.
+  inserted direct link. A source or sink dropped farther away still attaches
+  to the nearest free port so terminal objects are not left disconnected.
 - Manual links reject missing objects, missing ports, full slots, duplicates,
   self-links, indirect duplicates, and (when enabled) cycles.
 - With acyclic enforcement off, loops are allowed and highlighted. Turning it

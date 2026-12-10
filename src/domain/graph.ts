@@ -429,13 +429,16 @@ export function auto_connect(
         return effective_links < node.object_type.max_outputs;
     };
 
-    const find_downstream = (upstream?: PipelineNode): PipelineNode | undefined => {
+    const find_downstream = (
+        upstream?: PipelineNode,
+        max_distance = snap_radius,
+    ): PipelineNode | undefined => {
         if (!new_node.accepts_output) {
             return undefined;
         }
 
         return downstream_candidates.find((candidate) => {
-            if (candidate.distance > snap_radius) {
+            if (candidate.distance > max_distance) {
                 return false;
             }
             if (upstream && candidate.node.id === upstream.id) {
@@ -451,6 +454,9 @@ export function auto_connect(
     // Sources only expose an output port, sinks only an input port, and
     // intermediate objects expose both, so a source can never gain an incoming
     // link and a sink can never gain an outgoing one.
+    const is_source = !new_node.accepts_input && new_node.accepts_output;
+    const is_sink = new_node.accepts_input && !new_node.accepts_output;
+
     let nearest_upstream: PipelineNode | undefined;
     let downstream: PipelineNode | undefined;
 
@@ -469,8 +475,21 @@ export function auto_connect(
             downstream = candidate_downstream;
             break;
         }
+
+        // A sink dropped away from every source or transform should still
+        // attach to the nearest free upstream instead of staying disconnected.
+        if (!nearest_upstream && is_sink) {
+            nearest_upstream = upstream_candidates.find((candidate) =>
+                has_free_output(candidate.node),
+            )?.node;
+        }
     } else {
         downstream = find_downstream();
+
+        // Mirror the sink fallback for a source dropped away from a sink.
+        if (!downstream && is_source) {
+            downstream = find_downstream(undefined, Number.POSITIVE_INFINITY);
+        }
     }
 
     const next_edges = [...edges];

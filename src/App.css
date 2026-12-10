@@ -477,9 +477,15 @@ button {
 .canvas-links.is-selecting .canvas-link__hit,
 .canvas-links.is-unlinking .canvas-link__hit {
     pointer-events: stroke;
+    cursor: pointer;
 }
 
-.canvas-links.is-selecting .canvas-link:hover {
+.canvas-links.is-selecting .canvas-link {
+    cursor: pointer;
+}
+
+.canvas-links.is-selecting .canvas-link:hover,
+.canvas-links.is-selecting .canvas-link__hit:hover + .canvas-link {
     stroke-width: 3;
     filter: drop-shadow(0 0 5px rgba(125, 211, 252, 0.4));
 }
@@ -505,7 +511,8 @@ button {
     cursor: pointer;
 }
 
-.canvas-links.is-unlinking .canvas-link:hover {
+.canvas-links.is-unlinking .canvas-link:hover,
+.canvas-links.is-unlinking .canvas-link__hit:hover + .canvas-link {
     stroke: var(--danger);
     stroke-width: 4;
     filter: drop-shadow(0 0 6px rgba(251, 113, 133, 0.55));

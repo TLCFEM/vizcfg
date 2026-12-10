@@ -13,6 +13,13 @@ function setup() {
     const sink = controller.add_node('console-sink', { x: 4000, y: 0 })!;
     flush();
 
+    // Endpoint auto-linking attaches sinks and sources across the canvas, so
+    // these manual-link tests start from a clean edge list.
+    for (const edge of controller.edges()) {
+        controller.remove_link(edge.id);
+    }
+    flush();
+
     const tool = create_connection_tool(controller);
 
     return { controller, tool, source, map, sink };

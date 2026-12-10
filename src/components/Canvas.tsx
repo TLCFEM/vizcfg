@@ -392,7 +392,11 @@ export default function Canvas(props: CanvasProps) {
                                             edge_path(ports().from, ports().to, link_routing());
 
                                         return (
-                                            <g>
+                                            <g
+                                                onClick={() =>
+                                                    props.tool.handle_edge_click(edge.id)
+                                                }
+                                            >
                                                 <linearGradient
                                                     id={gradient_id()}
                                                     gradientUnits="userSpaceOnUse"
@@ -427,13 +431,7 @@ export default function Canvas(props: CanvasProps) {
                                                         }
                                                     />
                                                 </marker>
-                                                <path
-                                                    class="canvas-link__hit"
-                                                    d={path()}
-                                                    onClick={() =>
-                                                        props.tool.handle_edge_click(edge.id)
-                                                    }
-                                                />
+                                                <path class="canvas-link__hit" d={path()} />
                                                 <path
                                                     class={[
                                                         'canvas-link',

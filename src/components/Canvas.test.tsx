@@ -43,7 +43,7 @@ function mount() {
     const surface = container.querySelector<HTMLElement>('.canvas-surface')!;
     surface.getBoundingClientRect = () => rect(0, 0, 800, 600);
 
-    return { container, controller };
+    return { container, controller, tool };
 }
 
 function drag(container: HTMLElement, type: string, client_x: number, client_y: number): void {
@@ -106,5 +106,57 @@ describe('Canvas palette drag', () => {
 
         expect(controller.nodes()).toHaveLength(1);
         expect(container.querySelector('.canvas-cancel-zone')).toBeNull();
+    });
+});
+
+describe('Canvas link clicks', () => {
+    function link() {
+        const controller = create_pipeline_controller();
+        const tool = create_connection_tool(controller);
+        const settings = create_canvas_settings();
+        const container = document.createElement('div');
+        document.body.append(container);
+
+        disposers.push(
+            render(
+                () => <Canvas controller={controller} tool={tool} settings={settings} />,
+                container,
+            ),
+        );
+        flush();
+
+        const from = controller.add_node('map', { x: 0, y: 0 })!;
+        flush();
+        const to = controller.add_node('map', { x: 400, y: 0 })!;
+        flush();
+        controller.add_link(from.id, to.id);
+        flush();
+
+        return { container, controller, tool };
+    }
+
+    it('selects a link when its visible stroke is clicked in arrange mode', () => {
+        const { container, controller, tool } = link();
+        const stroke = container.querySelector<SVGPathElement>('.canvas-link')!;
+
+        stroke.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        flush();
+
+        expect(controller.edges()).toHaveLength(1);
+        expect(tool.selected_link()?.id).toBe(controller.edges()[0].id);
+    });
+
+    it('removes a link when its visible stroke is clicked in unlink mode', () => {
+        const { container, controller, tool } = link();
+        tool.set_mode('unlink');
+        flush();
+
+        container
+            .querySelector<SVGPathElement>('.canvas-link')!
+            .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        flush();
+
+        expect(controller.edges()).toHaveLength(0);
+        expect(tool.status().title).toBe('Link removed');
     });
 });

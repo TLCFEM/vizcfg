@@ -384,6 +384,22 @@ describe('auto_connect', () => {
         ]);
     });
 
+    it('attaches a sink or source dropped beyond the snap radius', () => {
+        const source = node('source', source_type, 0, 0);
+        const far_sink = node('far_sink', sink_type, 2000, 0);
+
+        expect(auto_connect([source, far_sink], [], 'far_sink').map((edge) => edge.id)).toEqual([
+            'source->far_sink',
+        ]);
+
+        const sink = node('sink', sink_type, 0, 0);
+        const far_source = node('far_source', source_type, 2000, 0);
+
+        expect(auto_connect([sink, far_source], [], 'far_source').map((edge) => edge.id)).toEqual([
+            'far_source->sink',
+        ]);
+    });
+
     it('respects exhausted output capacity', () => {
         const split = node(
             'split',

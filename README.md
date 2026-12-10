@@ -136,7 +136,9 @@ A source therefore only has outgoing links, a sink only incoming links, and an
 intermediate object can have both. Links always leave the right edge of an
 object and arrive on the left edge. Each link gets its own dot in a column along
 that edge, so one object can fan out to several downstream objects or receive
-from several upstream ones.
+from several upstream ones. A link is stroked with a gradient that runs from the
+source object's colour at its output slot to the target object's colour at its
+input slot.
 
 `ObjectType` is the shared base class. It validates the schema, exposes
 required and optional properties, creates defaults, coerces values, and

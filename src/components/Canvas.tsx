@@ -14,6 +14,16 @@ const MIN_SCALE = 0.4;
 const MAX_SCALE = 2.4;
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const PAN_THRESHOLD = 3;
+const LINK_FALLBACK_COLOR = '#53627d';
+const LINK_INVALID_COLOR = '#fb7185';
+
+function link_gradient_id(edge_id: string): string {
+    return `link-gradient-${edge_id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`;
+}
+
+function link_marker_id(edge_id: string): string {
+    return `link-arrow-${edge_id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`;
+}
 
 interface PanState {
     pointer_id: number;
@@ -41,6 +51,17 @@ export default function Canvas(props: CanvasProps) {
     const edge_ports = createMemo(() =>
         resolve_edge_ports(props.controller.edges(), props.controller.nodes()),
     );
+
+    const node_colors = createMemo(
+        () =>
+            new Map(
+                props.controller
+                    .nodes()
+                    .map((node) => [node.id, node.object_type.color] as const),
+            ),
+    );
+
+    const node_color = (id: string): string => node_colors().get(id) ?? LINK_FALLBACK_COLOR;
 
     const selected_link_ports = createMemo(() => {
         const link = props.tool.selected_link();
@@ -280,46 +301,85 @@ export default function Canvas(props: CanvasProps) {
                     ]}
                     aria-hidden="true"
                 >
-                    <defs>
-                        <marker
-                            id="pipeline-arrow"
-                            markerWidth="8"
-                            markerHeight="8"
-                            refX="6"
-                            refY="4"
-                            orient="auto"
-                        >
-                            <path d="M 0 0 L 8 4 L 0 8 z" fill="currentColor" />
-                        </marker>
-                    </defs>
                     <For each={props.controller.edges()}>
                         {(edge) => {
-                            const ports = () => edge_ports().get(edge.id);
+                            const gradient_id = () => link_gradient_id(edge.id);
+                            const marker_id = () => link_marker_id(edge.id);
                             const selected = () => props.tool.selected_link()?.id === edge.id;
                             const invalid = () =>
                                 invalid_node_ids().has(edge.from) ||
                                 invalid_node_ids().has(edge.to);
 
                             return (
-                                <Show when={ports()}>
-                                    <g>
-                                        <path
-                                            class="canvas-link__hit"
-                                            d={edge_path(ports()!.from, ports()!.to)}
-                                            onClick={() => props.tool.handle_edge_click(edge.id)}
-                                        />
-                                        <path
-                                            class={[
-                                                'canvas-link',
-                                                {
-                                                    'is-selected': selected(),
-                                                    'is-invalid': invalid(),
-                                                },
-                                            ]}
-                                            d={edge_path(ports()!.from, ports()!.to)}
-                                            marker-end="url(#pipeline-arrow)"
-                                        />
-                                    </g>
+                                <Show when={edge_ports().get(edge.id)}>
+                                    {(ports) => {
+                                        // A zero-length gradient axis would paint only one stop.
+                                        const end = () => {
+                                            const point = ports();
+                                            return point.to.x === point.from.x &&
+                                                point.to.y === point.from.y
+                                                ? { x: point.from.x + 1, y: point.from.y }
+                                                : point.to;
+                                        };
+
+                                        return (
+                                            <g>
+                                                <linearGradient
+                                                    id={gradient_id()}
+                                                    gradientUnits="userSpaceOnUse"
+                                                    x1={ports().from.x}
+                                                    y1={ports().from.y}
+                                                    x2={end().x}
+                                                    y2={end().y}
+                                                >
+                                                    <stop
+                                                        offset="0%"
+                                                        stop-color={node_color(edge.from)}
+                                                    />
+                                                    <stop
+                                                        offset="100%"
+                                                        stop-color={node_color(edge.to)}
+                                                    />
+                                                </linearGradient>
+                                                <marker
+                                                    id={marker_id()}
+                                                    markerWidth="8"
+                                                    markerHeight="8"
+                                                    refX="6"
+                                                    refY="4"
+                                                    orient="auto"
+                                                >
+                                                    <path
+                                                        d="M 0 0 L 8 4 L 0 8 z"
+                                                        fill={
+                                                            invalid()
+                                                                ? LINK_INVALID_COLOR
+                                                                : node_color(edge.to)
+                                                        }
+                                                    />
+                                                </marker>
+                                                <path
+                                                    class="canvas-link__hit"
+                                                    d={edge_path(ports().from, ports().to)}
+                                                    onClick={() =>
+                                                        props.tool.handle_edge_click(edge.id)
+                                                    }
+                                                />
+                                                <path
+                                                    class={[
+                                                        'canvas-link',
+                                                        {
+                                                            'is-selected': selected(),
+                                                            'is-invalid': invalid(),
+                                                        },
+                                                    ]}
+                                                    d={edge_path(ports().from, ports().to)}
+                                                    stroke={`url(#${gradient_id()})`}
+                                                    marker-end={`url(#${marker_id()})`}
+                                                />
+                                            </g>
+                                        );
+                                    }}
                                 </Show>
                             );
                         }}

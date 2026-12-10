@@ -322,12 +322,9 @@ button {
 
 .canvas-link {
     fill: none;
-    stroke: currentColor;
     stroke-width: 2;
     filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.14));
-    transition:
-        stroke 120ms ease,
-        stroke-width 120ms ease;
+    transition: stroke-width 120ms ease;
 }
 
 .canvas-link__hit {
@@ -344,12 +341,11 @@ button {
 }
 
 .canvas-links.is-selecting .canvas-link:hover {
-    stroke: #7dd3fc;
+    stroke-width: 3;
     filter: drop-shadow(0 0 5px rgba(125, 211, 252, 0.4));
 }
 
 .canvas-link.is-selected {
-    stroke: var(--accent);
     stroke-width: 3;
     filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
 }

@@ -3,24 +3,11 @@ import type { SchemaController, SchemaLoadResult } from '../domain/schema';
 import type { ObjectTypeRegistry } from '../domain/object-type';
 import type { PipelineController } from '../domain/pipeline';
 import { pluralize } from '../domain/format';
+import { read_text_file } from './read-file';
 
 interface SchemaSettingsProps {
     schema: SchemaController;
     controller?: PipelineController;
-}
-
-/** File.text() is standard, but FileReader keeps older test environments happy. */
-function read_file(file: File): Promise<string> {
-    if (typeof file.text === 'function') {
-        return file.text();
-    }
-
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.addEventListener('load', () => resolve(String(reader.result ?? '')));
-        reader.addEventListener('error', () => reject(reader.error));
-        reader.readAsText(file);
-    });
 }
 
 /** Object-schema controls shown in the top-right workspace panel. */
@@ -90,7 +77,7 @@ export default function SchemaSettings(props: SchemaSettingsProps) {
 
         let source: string;
         try {
-            source = await read_file(file);
+            source = await read_text_file(file);
         } catch {
             set_canvas_note(`Could not read ${file.name}.`);
             return;

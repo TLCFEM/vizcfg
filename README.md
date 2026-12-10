@@ -136,11 +136,13 @@ src/
 │   ├── Inspector.tsx        property editor for the selection
 │   ├── PropertyField.tsx    dynamic field controls
 │   ├── CanvasMenu.tsx       collapsible top-right workspace panel
+│   ├── ConfigImport.tsx     configuration upload control
 │   ├── SchemaSettings.tsx   object-schema upload and restore controls
 │   ├── SettingsDialog.tsx   workspace and theme settings
 │   ├── ExportDialog.tsx     YAML export dialog
 │   ├── ConnectionToolbar.tsx
 │   ├── ark-ui.ts            typed Ark UI facade
+│   ├── read-file.ts         shared text-file reader
 │   └── drag-drop.ts         palette drag controller and payloads
 ├── domain/
 │   ├── object-type.ts       schema types, validation, registry, built-ins
@@ -152,7 +154,7 @@ src/
 │   ├── schema.ts            active schema controller
 │   ├── settings.ts          grid, routing, acyclic, and theme preferences
 │   ├── theme.ts             system/light/dark document theming
-│   ├── config.ts            graph to configuration serialization
+│   ├── config.ts            configuration parsing and serialization
 │   └── format.ts            shared count/noun formatting
 ├── examples/pal-schema.yaml
 ├── schema/default-schema.yaml
@@ -186,6 +188,12 @@ edges:
 JSON values inside `json` fields are parsed when valid; malformed text is kept
 so it remains visible and fixable. `config_to_json` provides the same shape as
 JSON for programmatic use.
+
+The **Import config** button accepts the same YAML or JSON shape and rebuilds
+the canvas from it. Nodes are recreated from the active object schema, links
+are restored, and the graph is reflowed into a clean left-to-right layout. An
+upload with unknown object types is rejected as a whole, leaving the current
+canvas untouched.
 
 ## Testing
 

@@ -542,6 +542,105 @@ describe('layout and export', () => {
     });
 });
 
+describe('configuration import', () => {
+    it('rebuilds nodes, properties, links, and the pipeline name', () => {
+        const controller = create_controller();
+        const result = controller.load_config({
+            name: 'Uploaded pipeline',
+            version: 1,
+            entry: 'builtin.source',
+            exit: 'builtin.sink',
+            nodes: [
+                {
+                    id: 'source-1',
+                    type: 'http-source',
+                    label: 'Fetched items',
+                    properties: { url: 'https://api.example.com/items' },
+                },
+                {
+                    id: 'map-1',
+                    type: 'map',
+                    label: 'Reshape',
+                    properties: {
+                        expression: 'item.value',
+                        output_schema: { type: 'object' },
+                    },
+                },
+                {
+                    id: 'sink-1',
+                    type: 'console-sink',
+                    label: 'Print',
+                    properties: {},
+                },
+            ],
+            edges: [
+                { from: 'source-1', to: 'map-1' },
+                { from: 'map-1', to: 'sink-1' },
+            ],
+        });
+        flush();
+
+        expect(result.ok).toBe(true);
+        expect(result.nodes).toBe(3);
+        expect(result.edges).toBe(2);
+        expect(controller.pipeline_name()).toBe('Uploaded pipeline');
+        expect(controller.nodes().map((node) => node.id)).toEqual(['source-1', 'map-1', 'sink-1']);
+        expect(controller.edges().map((edge) => edge.id)).toEqual([
+            'source-1->map-1',
+            'map-1->sink-1',
+        ]);
+        expect(controller.node_by_id('map-1')?.properties.expression).toBe('item.value');
+        expect(controller.node_by_id('map-1')?.properties.output_schema).toBe('{"type":"object"}');
+        expect(controller.export_config().nodes[1].properties.output_schema).toEqual({
+            type: 'object',
+        });
+
+        const positions = controller.nodes().map((node) => node.position.x);
+        expect(new Set(positions).size).toBeGreaterThan(1);
+    });
+
+    it('rejects unknown object types without touching the canvas', () => {
+        const controller = create_controller();
+        const existing = add(controller, 'map', 400, 100)!;
+
+        const result = controller.load_config({
+            name: 'Broken',
+            version: 1,
+            entry: 'builtin.source',
+            exit: 'builtin.sink',
+            nodes: [{ id: 'missing-1', type: 'missing', label: 'Missing', properties: {} }],
+            edges: [],
+        });
+        flush();
+
+        expect(result.ok).toBe(false);
+        expect(result.unknown_types).toEqual(['missing']);
+        expect(result.message).toContain('missing');
+        expect(controller.nodes().map((node) => node.id)).toEqual([existing.id]);
+    });
+
+    it('skips reserved built-in declarations and their links', () => {
+        const controller = create_controller();
+        const result = controller.load_config({
+            name: 'With endpoints',
+            version: 1,
+            entry: 'builtin.source',
+            exit: 'builtin.sink',
+            nodes: [
+                { id: 'start', type: 'builtin.source', label: 'Start', properties: {} },
+                { id: 'map-1', type: 'map', label: 'Map', properties: {} },
+            ],
+            edges: [{ from: 'start', to: 'map-1' }],
+        });
+        flush();
+
+        expect(result.ok).toBe(true);
+        expect(controller.nodes().map((node) => node.id)).toEqual(['map-1']);
+        expect(controller.edges()).toEqual([]);
+        expect(result.message).toContain('built-in declaration');
+    });
+});
+
 describe('schema reconciliation', () => {
     function make_schema(type: string, name: string): ObjectTypeSchema {
         return {

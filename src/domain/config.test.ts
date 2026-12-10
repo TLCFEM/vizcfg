@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parse as parse_yaml } from 'yaml';
-import { config_to_json, config_to_yaml, generate_config } from './config';
+import { config_to_json, config_to_yaml, generate_config, parse_pipeline_config } from './config';
 import { make_edge, make_node, make_type } from '../test/factories';
 
 const source_type = make_type({
@@ -132,5 +132,88 @@ describe('config serialization', () => {
 
     it('formats JSON with four spaces', () => {
         expect(config_to_json(sample_config())).toContain('\n    "name": "My pipeline"');
+    });
+});
+
+describe('parse_pipeline_config', () => {
+    function sample_config() {
+        const { middle, source, sink, edges } = make_graph();
+        return generate_config('My pipeline', [source, middle, sink], edges);
+    }
+
+    it('parses exported YAML back into the configuration', () => {
+        const config = sample_config();
+
+        expect(parse_pipeline_config(config_to_yaml(config), 'pipeline.yaml')).toEqual(config);
+    });
+
+    it('parses exported JSON', () => {
+        const config = sample_config();
+
+        expect(parse_pipeline_config(config_to_json(config))).toEqual(config);
+    });
+
+    it('fills optional envelope and label fields', () => {
+        const config = parse_pipeline_config(
+            `
+nodes:
+    - id: first
+      type: source
+edges: []
+`,
+            'minimal.yaml',
+        );
+
+        expect(config).toEqual({
+            name: 'Imported pipeline',
+            version: 1,
+            entry: 'builtin.source',
+            exit: 'builtin.sink',
+            nodes: [{ id: 'first', type: 'source', label: 'first', properties: {} }],
+            edges: [],
+        });
+    });
+
+    it('rejects malformed documents', () => {
+        expect(() => parse_pipeline_config('nodes: [', 'broken.yaml')).toThrow(
+            'Could not parse pipeline broken.yaml',
+        );
+        expect(() => parse_pipeline_config('[]', 'list.yaml')).toThrow('must be a mapping');
+        expect(() => parse_pipeline_config('version: 1', 'empty.yaml')).toThrow(
+            'must define a "nodes" array',
+        );
+        expect(() => parse_pipeline_config('version: 1\nnodes: []', 'edges.yaml')).toThrow(
+            'must define an "edges" array',
+        );
+    });
+
+    it('rejects duplicate ids and dangling edges', () => {
+        expect(() =>
+            parse_pipeline_config(
+                `
+nodes:
+    - id: same
+      type: source
+    - id: same
+      type: sink
+edges: []
+`,
+                'duplicate.yaml',
+            ),
+        ).toThrow('Duplicate node id "same"');
+
+        expect(() =>
+            parse_pipeline_config(
+                `
+nodes:
+    - id: first
+      type: source
+edges:
+    - from: first
+      to: missing
+`,
+                'dangling.yaml',
+            ),
+        ).toThrow('references a missing node');
     });
 });

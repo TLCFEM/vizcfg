@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import CanvasMenu from './CanvasMenu';
@@ -34,6 +34,7 @@ describe('CanvasMenu', () => {
 
         expect(container.textContent).toContain('Pipeline');
         expect(require_button(container, 'Export YAML')).toBeDefined();
+        expect(require_button(container, 'Import config')).toBeDefined();
         expect(require_button(container, 'Tidy up')).toBeDefined();
         expect(require_button(container, 'Reset')).toBeDefined();
 
@@ -78,5 +79,82 @@ describe('CanvasMenu', () => {
         flush();
 
         expect(controller.nodes()).toHaveLength(0);
+    });
+
+    it('opens the device file picker for a configuration upload', () => {
+        const { container } = mount();
+        const file_input = container.querySelector<HTMLInputElement>(
+            '.canvas-menu__actions input[type="file"]',
+        )!;
+        const open_picker = vi.spyOn(file_input, 'click').mockImplementation(() => {});
+
+        require_button(container, 'Import config').click();
+        flush();
+
+        expect(open_picker).toHaveBeenCalledTimes(1);
+    });
+
+    it('uploads a configuration file and renders the graph', async () => {
+        const { container, controller } = mount();
+        const file = new File(
+            [
+                `
+name: Uploaded pipeline
+version: 1
+entry: builtin.source
+exit: builtin.sink
+nodes:
+    - id: source-1
+      type: http-source
+      label: Source
+      properties:
+          url: https://api.example.com/items
+    - id: map-1
+      type: map
+      label: Map
+      properties:
+          expression: item.id
+edges:
+    - from: source-1
+      to: map-1
+`,
+            ],
+            'pipeline.yaml',
+            { type: 'text/yaml' },
+        );
+        const input = container.querySelector<HTMLInputElement>(
+            '.canvas-menu__actions input[type="file"]',
+        )!;
+        Object.defineProperty(input, 'files', { value: [file] });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        flush();
+
+        expect(controller.pipeline_name()).toBe('Uploaded pipeline');
+        expect(controller.nodes().map((node) => node.id)).toEqual(['source-1', 'map-1']);
+        expect(controller.edges().map((edge) => edge.id)).toEqual(['source-1->map-1']);
+        expect(container.textContent).toContain('Loaded 2 objects and 1 link');
+    });
+
+    it('shows a configuration parse error without clearing the canvas', async () => {
+        const { container, controller } = mount();
+        controller.add_node('map', { x: 10, y: 10 });
+        flush();
+
+        const file = new File(['nodes: not-an-array'], 'broken.yaml', {
+            type: 'text/yaml',
+        });
+        const input = container.querySelector<HTMLInputElement>(
+            '.canvas-menu__actions input[type="file"]',
+        )!;
+        Object.defineProperty(input, 'files', { value: [file] });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        flush();
+
+        expect(controller.nodes()).toHaveLength(1);
+        expect(container.textContent).toContain('must define a "nodes" array');
     });
 });

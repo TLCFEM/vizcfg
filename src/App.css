@@ -1153,6 +1153,17 @@ body.is-palette-dragging .floating-panel {
     width: 100%;
 }
 
+.config-import__message {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 1.5;
+}
+
+.config-import__message--error {
+    color: var(--danger-text);
+}
+
 .canvas-menu__header {
     display: flex;
     align-items: center;

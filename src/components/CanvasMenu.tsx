@@ -2,6 +2,7 @@ import { Show, createSignal } from 'solid-js';
 import type { PipelineController } from '../domain/pipeline';
 import type { SchemaController } from '../domain/schema';
 import { pluralize } from '../domain/format';
+import ConfigImport from './ConfigImport';
 import ExportDialog from './ExportDialog';
 import SchemaSettings from './SchemaSettings';
 
@@ -44,10 +45,13 @@ export default function CanvasMenu(props: CanvasMenuProps) {
                             <h3 class="settings-section__title" id="canvas-actions-title">
                                 Pipeline
                             </h3>
-                            <span class="settings-section__meta">Export, arrange, or clear</span>
+                            <span class="settings-section__meta">
+                                Import, export, arrange, or clear
+                            </span>
                         </div>
                         <div class="canvas-menu__actions">
                             <ExportDialog controller={props.controller} />
+                            <ConfigImport controller={props.controller} />
                             <button
                                 type="button"
                                 class="button"

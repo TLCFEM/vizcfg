@@ -7,6 +7,7 @@ import {
     edge_id,
     find_cycles,
     make_room_for_node,
+    NODE_GAP,
     PIPELINE_NODE_WIDTH,
     remove_node_and_reconnect,
     validate_connection,
@@ -14,6 +15,7 @@ import {
     type Edge,
 } from './graph';
 import { generate_config, type PipelineConfig } from './config';
+import { pluralize } from './format';
 import { tidy_layout } from './layout';
 
 export interface LinkCount {
@@ -28,6 +30,16 @@ export interface SchemaUpdate {
     removed: number;
     /** Links removed because one of their endpoints disappeared. */
     edges_removed: number;
+}
+
+export interface ConfigLoadResult {
+    ok: boolean;
+    message: string;
+    /** Number of canvas objects and links the configuration produced. */
+    nodes: number;
+    edges: number;
+    /** Declared types that the active object schema does not know. */
+    unknown_types: string[];
 }
 
 /**
@@ -93,6 +105,7 @@ export interface PipelineController {
     tidy_up: () => void;
     reset: () => void;
     export_config: () => PipelineConfig;
+    load_config: (config: PipelineConfig) => ConfigLoadResult;
     apply_schema: (registry?: ObjectTypeRegistry) => SchemaUpdate;
 }
 
@@ -369,6 +382,102 @@ export function create_pipeline_controller(
         set_pipeline_name('Untitled pipeline');
     }
 
+    /**
+     * Replace the canvas with a parsed configuration. The document is applied
+     * atomically: unknown object types reject the whole upload instead of
+     * silently dropping graph parts.
+     */
+    function load_config(config: PipelineConfig): ConfigLoadResult {
+        const active = get_registry();
+        const unknown_types = [
+            ...new Set(
+                config.nodes.map((node) => node.type).filter((type_id) => !active.get(type_id)),
+            ),
+        ];
+
+        if (unknown_types.length > 0) {
+            return {
+                ok: false,
+                message: `Unknown object ${pluralize(
+                    unknown_types.length,
+                    'type',
+                )}: ${unknown_types.join(', ')}.`,
+                nodes: 0,
+                edges: 0,
+                unknown_types,
+            };
+        }
+
+        const skipped_ids = new Set<string>();
+        const imported_nodes: PipelineNode[] = [];
+
+        config.nodes.forEach((serialized, index) => {
+            const object_type = active.require(serialized.type);
+
+            // Built-in entry/exit types are reserved identifiers, not canvas
+            // objects, so a declaration for one is skipped with its links.
+            if (object_type.is_builtin) {
+                skipped_ids.add(serialized.id);
+                return;
+            }
+
+            let node = new PipelineNode(
+                serialized.id,
+                object_type,
+                serialized.label || serialized.id,
+                {
+                    x: index * (PIPELINE_NODE_WIDTH + NODE_GAP * 2),
+                    y: 0,
+                },
+                {},
+            );
+
+            for (const [key, value] of Object.entries(serialized.properties)) {
+                const property = object_type.property(key);
+                const stored_value =
+                    property?.type === 'json' && value !== null && typeof value === 'object'
+                        ? JSON.stringify(value)
+                        : value;
+
+                node = node.with_property(key, stored_value);
+            }
+
+            imported_nodes.push(node);
+        });
+
+        const imported_ids = new Set(imported_nodes.map((node) => node.id));
+        const imported_edges = deduplicate_edges(
+            config.edges
+                .filter((edge) => imported_ids.has(edge.from) && imported_ids.has(edge.to))
+                .map((edge) => ({
+                    id: edge_id(edge.from, edge.to),
+                    from: edge.from,
+                    to: edge.to,
+                })),
+        );
+        const laid_out_nodes = tidy_layout(imported_nodes, imported_edges);
+
+        set_state({ nodes: laid_out_nodes, edges: imported_edges });
+        set_selected_id(null);
+        set_pipeline_name(config.name || 'Imported pipeline');
+
+        const skipped = skipped_ids.size;
+        const message = `Loaded ${pluralize(
+            laid_out_nodes.length,
+            'object',
+        )} and ${pluralize(imported_edges.length, 'link')} from the configuration${
+            skipped > 0 ? ` (${pluralize(skipped, 'built-in declaration')} skipped)` : ''
+        }.`;
+
+        return {
+            ok: true,
+            message,
+            nodes: laid_out_nodes.length,
+            edges: imported_edges.length,
+            unknown_types: [],
+        };
+    }
+
     function export_config(): PipelineConfig {
         return generate_config(pipeline_name(), nodes(), deduplicate_edges(edges()));
     }
@@ -445,6 +554,7 @@ export function create_pipeline_controller(
         tidy_up,
         reset,
         export_config,
+        load_config,
         apply_schema,
     };
 }

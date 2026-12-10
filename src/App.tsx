@@ -56,6 +56,14 @@ export default function App() {
 
                 <div class="topbar__actions">
                     <ExportDialog controller={controller} />
+                    <button
+                        type="button"
+                        class="button"
+                        title="Reflow all objects into columns"
+                        onClick={() => controller.tidy_up()}
+                    >
+                        Tidy up
+                    </button>
                     <button type="button" class="button" onClick={() => controller.reset()}>
                         Reset
                     </button>

@@ -48,6 +48,7 @@ Open the URL printed by Vite (default `http://localhost:3000`).
     - **Link** — click an object with an output port, then a compatible object
       with an input port.
     - **Unlink** — click a highlighted link in the canvas to remove it.
+- **Tidy up** — reflows every object into left-to-right columns by graph depth.
 - **Export YAML** — opens a dialog with the generated configuration. The same
   data can be copied to the clipboard or downloaded as `pipeline.yaml`.
 
@@ -76,6 +77,7 @@ src/
 │   ├── config.ts               graph -> configuration serialization
 │   ├── connection-tool.ts      link-editing state machine
 │   ├── graph.ts                ports, edges, auto-linking, cycle checks
+│   ├── layout.ts               column reflow for the Tidy up action
 │   ├── node.ts                 immutable configured node instances
 │   ├── object-type.ts          object model, registry, YAML loader
 │   └── pipeline.ts             reactive pipeline controller
@@ -185,6 +187,18 @@ Only the ports the role actually exposes are used: a dropped source never gets
 an incoming link, and a dropped sink never gets an outgoing one. Objects with no
 eligible neighbour stay unlinked, so the first dropped object simply sits on the
 empty canvas. Additional incoming or outgoing links are added in Link mode.
+
+### Insertion layout
+
+When a new object is dropped too close to objects in the same row, the canvas
+makes room for it instead of letting the cards overlap. Neighbouring objects are
+pushed left or right until the minimum gap is restored, and those pushes cascade
+through the rest of the row. The new object keeps its drop position, so it is
+squeezed into the gap between existing objects.
+
+Link dots are ordered by the position of the object at the other end of the
+link. Higher targets leave from higher output dots and enter higher input dots,
+which keeps fan-in and fan-out links from crossing each other.
 
 ### Manual links
 
@@ -315,7 +329,7 @@ Run `pnpm format`, `pnpm typecheck`, and `pnpm lint` before committing.
 
 - Pipeline execution, validation of expression syntax, persistence, upload,
   and import of existing configuration files are not implemented.
-- The canvas uses a static, unscrollable coordinate space sized to the viewport.
+- The canvas can be zoomed and panned, but there is no overview/minimap.
 - Links are automatically routed with a fixed cubic curve; there is no manual
   re-routing or edge dragging.
 - Object type loading is eager; a large library would benefit from lazy loading.

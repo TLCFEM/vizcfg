@@ -103,17 +103,49 @@ export interface EdgePorts {
  */
 export function resolve_edge_ports(edges: Edge[], nodes: PipelineNode[]): Map<string, EdgePorts> {
     const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
-    const outgoing_ids = new Map<string, string[]>();
-    const incoming_ids = new Map<string, string[]>();
+    const outgoing_edges = new Map<string, Edge[]>();
+    const incoming_edges = new Map<string, Edge[]>();
 
     for (const edge of edges) {
-        const outgoing = outgoing_ids.get(edge.from) ?? [];
-        outgoing.push(edge.id);
-        outgoing_ids.set(edge.from, outgoing);
+        const outgoing = outgoing_edges.get(edge.from) ?? [];
+        outgoing.push(edge);
+        outgoing_edges.set(edge.from, outgoing);
 
-        const incoming = incoming_ids.get(edge.to) ?? [];
-        incoming.push(edge.id);
-        incoming_ids.set(edge.to, incoming);
+        const incoming = incoming_edges.get(edge.to) ?? [];
+        incoming.push(edge);
+        incoming_edges.set(edge.to, incoming);
+    }
+
+    /**
+     * Sort slots by the position of the object at the other end of each link.
+     * Higher targets take higher dots, which keeps fan-out and fan-in links
+     * from crossing each other.
+     */
+    const compare_endpoint = (left: Edge, right: Edge, side: 'from' | 'to'): number => {
+        const left_node = nodes_by_id.get(side === 'from' ? left.from : left.to);
+        const right_node = nodes_by_id.get(side === 'from' ? right.from : right.to);
+        const left_y = left_node?.position.y ?? 0;
+        const right_y = right_node?.position.y ?? 0;
+
+        if (left_y !== right_y) {
+            return left_y - right_y;
+        }
+
+        const left_x = left_node?.position.x ?? 0;
+        const right_x = right_node?.position.x ?? 0;
+
+        if (left_x !== right_x) {
+            return left_x - right_x;
+        }
+
+        return left.id.localeCompare(right.id);
+    };
+
+    for (const outgoing of outgoing_edges.values()) {
+        outgoing.sort((left, right) => compare_endpoint(left, right, 'to'));
+    }
+    for (const incoming of incoming_edges.values()) {
+        incoming.sort((left, right) => compare_endpoint(left, right, 'from'));
     }
 
     const ports = new Map<string, EdgePorts>();
@@ -125,10 +157,10 @@ export function resolve_edge_ports(edges: Edge[], nodes: PipelineNode[]): Map<st
             continue;
         }
 
-        const outgoing = outgoing_ids.get(edge.from) ?? [];
-        const incoming = incoming_ids.get(edge.to) ?? [];
-        const from_slot = port_slot(outgoing.indexOf(edge.id), outgoing.length);
-        const to_slot = port_slot(incoming.indexOf(edge.id), incoming.length);
+        const outgoing = outgoing_edges.get(edge.from) ?? [];
+        const incoming = incoming_edges.get(edge.to) ?? [];
+        const from_slot = port_slot(outgoing.indexOf(edge), outgoing.length);
+        const to_slot = port_slot(incoming.indexOf(edge), incoming.length);
 
         ports.set(edge.id, {
             from: output_port_at(from_node, from_slot),
@@ -137,6 +169,168 @@ export function resolve_edge_ports(edges: Edge[], nodes: PipelineNode[]): Map<st
     }
 
     return ports;
+}
+
+interface NodeRect {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+
+export const NODE_GAP = 56;
+
+function node_rect(position: Point): NodeRect {
+    return {
+        left: position.x,
+        top: position.y,
+        right: position.x + PIPELINE_NODE_WIDTH,
+        bottom: position.y + PIPELINE_NODE_HEIGHT,
+    };
+}
+
+function overlaps_vertically(left: NodeRect, right: NodeRect): boolean {
+    return left.top < right.bottom && left.bottom > right.top;
+}
+
+function needs_horizontal_room(left: NodeRect, right: NodeRect, gap: number): boolean {
+    return left.left < right.right + gap && left.right + gap > right.left;
+}
+
+function rect_center_x(rect: NodeRect): number {
+    return (rect.left + rect.right) / 2;
+}
+
+/**
+ * Insertion layout for a newly dropped object. Objects sharing the same row are
+ * pushed sideways when the new object would sit closer than the minimum gap.
+ * Pushes cascade through neighbouring objects, so the new node is squeezed in
+ * without overlapping anything.
+ */
+export function make_room_for_node(
+    nodes: PipelineNode[],
+    anchor_id: string,
+    gap = NODE_GAP,
+): PipelineNode[] {
+    const anchor = nodes.find((node) => node.id === anchor_id);
+    if (!anchor) {
+        return nodes;
+    }
+
+    const positions = new Map(nodes.map((node) => [node.id, { ...node.position }]));
+    const anchor_rect = node_rect(anchor.position);
+    const rect_of = (id: string): NodeRect => node_rect(positions.get(id)!);
+
+    const move = (id: string, delta_x: number): void => {
+        const position = positions.get(id)!;
+        position.x += delta_x;
+    };
+
+    const cascade = (direction: -1 | 1, start_id: string): void => {
+        const queue = [start_id];
+        let steps = 0;
+        const max_steps = nodes.length * nodes.length * 2 + 32;
+
+        while (queue.length && steps < max_steps) {
+            steps += 1;
+            const current_id = queue.shift()!;
+            const current = rect_of(current_id);
+
+            for (const node of nodes) {
+                if (node.id === current_id || node.id === anchor_id) {
+                    continue;
+                }
+
+                const other = rect_of(node.id);
+                if (!overlaps_vertically(current, other)) {
+                    continue;
+                }
+
+                if (direction > 0) {
+                    if (rect_center_x(other) <= rect_center_x(current)) {
+                        continue;
+                    }
+
+                    const required_left = current.right + gap;
+                    if (other.left < required_left) {
+                        move(node.id, required_left - other.left);
+                        queue.push(node.id);
+                    }
+                } else {
+                    if (rect_center_x(other) >= rect_center_x(current)) {
+                        continue;
+                    }
+
+                    const required_right = current.left - gap;
+                    if (other.right > required_right) {
+                        move(node.id, required_right - other.right);
+                        queue.push(node.id);
+                    }
+                }
+            }
+        }
+    };
+
+    const left_colliders: string[] = [];
+    const right_colliders: string[] = [];
+
+    for (const node of nodes) {
+        if (node.id === anchor_id) {
+            continue;
+        }
+
+        const rect = rect_of(node.id);
+        if (!overlaps_vertically(anchor_rect, rect)) {
+            continue;
+        }
+        if (!needs_horizontal_room(anchor_rect, rect, gap)) {
+            continue;
+        }
+
+        if (rect_center_x(rect) < rect_center_x(anchor_rect)) {
+            left_colliders.push(node.id);
+        } else {
+            right_colliders.push(node.id);
+        }
+    }
+
+    // Handle the closest neighbours first so pushes stay as small as possible.
+    left_colliders.sort(
+        (left, right) => rect_center_x(rect_of(right)) - rect_center_x(rect_of(left)),
+    );
+    right_colliders.sort(
+        (left, right) => rect_center_x(rect_of(left)) - rect_center_x(rect_of(right)),
+    );
+
+    for (const id of left_colliders) {
+        const rect = rect_of(id);
+        const required_right = anchor_rect.left - gap;
+        if (rect.right > required_right) {
+            move(id, required_right - rect.right);
+            cascade(-1, id);
+        }
+    }
+
+    for (const id of right_colliders) {
+        const rect = rect_of(id);
+        const required_left = anchor_rect.right + gap;
+        if (rect.left < required_left) {
+            move(id, required_left - rect.left);
+            cascade(1, id);
+        }
+    }
+
+    return nodes.map((node) => {
+        const position = positions.get(node.id)!;
+        if (position.x === node.position.x && position.y === node.position.y) {
+            return node;
+        }
+
+        return node.with_position({
+            x: Math.round(position.x),
+            y: Math.round(position.y),
+        });
+    });
 }
 
 export function distance(left: Point, right: Point): number {

@@ -5,6 +5,7 @@ import {
     auto_connect,
     deduplicate_edges,
     edge_id,
+    make_room_for_node,
     PIPELINE_NODE_HEIGHT,
     PIPELINE_NODE_WIDTH,
     remove_node_and_reconnect,
@@ -13,6 +14,7 @@ import {
     type Edge,
 } from './graph';
 import { generate_config, type PipelineConfig } from './config';
+import { tidy_layout } from './layout';
 
 export interface PipelineController {
     nodes: () => PipelineNode[];
@@ -31,6 +33,7 @@ export interface PipelineController {
     delete_node: (id: string) => void;
     add_link: (from_id: string, to_id: string) => ConnectionValidation;
     remove_link: (edge_identifier: string) => boolean;
+    tidy_up: () => void;
     reset: () => void;
     export_config: () => PipelineConfig;
 }
@@ -90,7 +93,7 @@ export function create_pipeline_controller(
         const next_nodes = [...nodes(), node];
         const next_edges = auto_connect(next_nodes, edges(), node.id);
 
-        set_nodes(next_nodes);
+        set_nodes(make_room_for_node(next_nodes, node.id));
         set_edges(next_edges);
         set_selected_id(node.id);
         return node;
@@ -157,6 +160,10 @@ export function create_pipeline_controller(
         return true;
     }
 
+    function tidy_up(): void {
+        set_nodes((current_nodes) => tidy_layout(current_nodes, edges()));
+    }
+
     function reset(): void {
         set_nodes([]);
         set_edges([]);
@@ -185,6 +192,7 @@ export function create_pipeline_controller(
         delete_node,
         add_link,
         remove_link,
+        tidy_up,
         reset,
         export_config,
     };

@@ -3,6 +3,7 @@ import {
     BUILTIN_SINK_ID,
     BUILTIN_SOURCE_ID,
     ObjectTypeRegistry,
+    condition_allows,
     create_object_type,
     load_pipeline_schema,
     object_type_registry,
@@ -118,6 +119,60 @@ describe('ObjectType roles and slots', () => {
         expect(single.slot_badge).toBe('1→1');
         expect(multi.is_multi_slot).toBe(true);
         expect(multi.slot_badge).toBe('2→3');
+    });
+});
+
+describe('ObjectType conditions', () => {
+    it('accepts every object type when a condition is omitted', () => {
+        const object_type = create_object_type(make_schema());
+
+        expect(object_type.precondition).toEqual(['*']);
+        expect(object_type.postcondition).toEqual(['*']);
+        expect(object_type.accepts_precondition('fft')).toBe(true);
+        expect(object_type.accepts_postcondition('fft')).toBe(true);
+    });
+
+    it('allows only the explicitly named types', () => {
+        const object_type = create_object_type(
+            make_schema({
+                precondition: ['dedispersion', 'fft'],
+                postcondition: ['map'],
+            }),
+        );
+
+        expect(object_type.accepts_precondition('dedispersion')).toBe(true);
+        expect(object_type.accepts_precondition('fft')).toBe(true);
+        expect(object_type.accepts_precondition('input_stream')).toBe(false);
+        expect(object_type.accepts_postcondition('map')).toBe(true);
+        expect(object_type.accepts_postcondition('filter')).toBe(false);
+    });
+
+    it('uses the wildcard with exclusions', () => {
+        const object_type = create_object_type(
+            make_schema({
+                precondition: ['*', '~fft'],
+                postcondition: ['*', '~fft'],
+            }),
+        );
+
+        expect(object_type.accepts_precondition('dedispersion')).toBe(true);
+        expect(object_type.accepts_precondition('fft')).toBe(false);
+        expect(object_type.accepts_postcondition('spectrum_former')).toBe(true);
+        expect(object_type.accepts_postcondition('fft')).toBe(false);
+    });
+
+    it('treats a list of exclusions as everything except those types', () => {
+        expect(condition_allows(['~fft'], 'map')).toBe(true);
+        expect(condition_allows(['~fft'], 'fft')).toBe(false);
+        expect(condition_allows(['~*'], 'map')).toBe(false);
+        expect(condition_allows([], 'map')).toBe(false);
+    });
+
+    it('freezes condition lists and trims entries', () => {
+        const object_type = create_object_type(make_schema({ precondition: [' * ', ' fft ', ''] }));
+
+        expect(object_type.precondition).toEqual(['*', 'fft']);
+        expect(Object.isFrozen(object_type.precondition)).toBe(true);
     });
 });
 
@@ -388,6 +443,60 @@ describe('schema validation', () => {
         expect(() => register(make_schema({ inputs: { max: 0 }, outputs: { max: 0 } }))).toThrow(
             'Object type "test" must expose an input or an output slot.',
         );
+    });
+
+    it('rejects malformed conditions', () => {
+        expect(() => register(make_schema({ precondition: 'fft' as never }))).toThrow(
+            'Object type "test" precondition must be a list of object type names.',
+        );
+        expect(() => register(make_schema({ postcondition: [''] }))).toThrow(
+            'Object type "test" postcondition entries must be non-empty object type names.',
+        );
+        expect(() => register(make_schema({ precondition: ['~'] }))).toThrow(
+            'Object type "test" precondition exclusion must name an object type.',
+        );
+    });
+
+    it('rejects conditions that reference unknown object types', () => {
+        expect(() => register(make_schema({ type: 'alpha', precondition: ['missing'] }))).toThrow(
+            'Object type "alpha" precondition references unknown object type "missing".',
+        );
+        expect(() => register(make_schema({ type: 'alpha', postcondition: ['~missing'] }))).toThrow(
+            'Object type "alpha" postcondition references unknown object type "missing".',
+        );
+    });
+
+    it('accepts conditions that reference registered or built-in types', () => {
+        const registry = new ObjectTypeRegistry(
+            {
+                objects: [
+                    make_schema({
+                        type: 'alpha',
+                        precondition: ['*', '~beta', BUILTIN_SOURCE_ID],
+                        postcondition: [BUILTIN_SINK_ID],
+                    }),
+                    make_schema({ type: 'beta' }),
+                ],
+            },
+            [
+                make_schema({
+                    type: BUILTIN_SOURCE_ID,
+                    name: 'Source',
+                    description: 'Entry.',
+                    inputs: { max: 0 },
+                    outputs: { max: 1 },
+                }),
+                make_schema({
+                    type: BUILTIN_SINK_ID,
+                    name: 'Sink',
+                    description: 'Exit.',
+                    inputs: { max: 1 },
+                    outputs: { max: 0 },
+                }),
+            ],
+        );
+
+        expect(registry.require('alpha').precondition).toEqual(['*', '~beta', BUILTIN_SOURCE_ID]);
     });
 
     it('rejects fields without a name or type', () => {

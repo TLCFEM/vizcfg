@@ -224,6 +224,58 @@ describe('validate_connection', () => {
         });
     });
 
+    it('rejects an input excluded by the target precondition', () => {
+        const blocked = node(
+            'blocked',
+            make_type({
+                type: 'blocked',
+                precondition: ['*', '~source'],
+                postcondition: ['*'],
+            }),
+            300,
+        );
+
+        expect(validate_connection([start, blocked], [], 'start', 'blocked')).toEqual({
+            ok: false,
+            reason: 'blocked does not accept input from start.',
+        });
+    });
+
+    it('rejects an output excluded by the source postcondition', () => {
+        const restricted = node(
+            'restricted',
+            make_type({
+                type: 'restricted',
+                precondition: ['*'],
+                postcondition: ['*', '~sink'],
+            }),
+            0,
+        );
+
+        expect(validate_connection([restricted, end], [], 'restricted', 'end')).toEqual({
+            ok: false,
+            reason: 'restricted does not emit output to end.',
+        });
+    });
+
+    it('accepts links outside a wildcard exclusion', () => {
+        const blocked = node(
+            'blocked',
+            make_type({
+                type: 'blocked',
+                precondition: ['*', '~source'],
+                postcondition: ['*'],
+            }),
+            300,
+        );
+        const other = node('other', map_type, 0, 200);
+
+        expect(validate_connection([other, blocked], [], 'other', 'blocked')).toEqual({
+            ok: true,
+            reason: '',
+        });
+    });
+
     it('rejects duplicate links', () => {
         const edges = [make_edge('start', 'middle')];
 

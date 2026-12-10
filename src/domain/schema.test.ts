@@ -169,6 +169,32 @@ objects:
             expect(type.description.length).toBeGreaterThan(0);
             expect(type.max_inputs + type.max_outputs).toBeGreaterThan(0);
             expect(type.properties.length).toBeGreaterThan(0);
+            expect(type.precondition.length).toBeGreaterThan(0);
+            expect(type.postcondition.length).toBeGreaterThan(0);
         }
+    });
+
+    it('loads the PAL data-flow conditions', () => {
+        const schema = create_schema_controller();
+        schema.load_pal_example();
+        flush();
+
+        const fft = schema.registry().require('fft');
+        const dedispersion = schema.registry().require('dedispersion');
+        const spectrum_former = schema.registry().require('spectrum_former');
+
+        expect(fft.accepts_precondition('dedispersion')).toBe(true);
+        expect(fft.accepts_precondition('input_stream')).toBe(false);
+        expect(fft.accepts_precondition('fft')).toBe(false);
+        expect(fft.accepts_postcondition('deredden')).toBe(true);
+        expect(fft.accepts_postcondition('ffa')).toBe(false);
+
+        expect(dedispersion.accepts_precondition('input_stream')).toBe(true);
+        expect(dedispersion.accepts_postcondition('dm_trial_aggregator')).toBe(true);
+        expect(dedispersion.accepts_postcondition('file_writer')).toBe(false);
+
+        expect(spectrum_former.accepts_precondition('fourier_resampler')).toBe(true);
+        expect(spectrum_former.accepts_postcondition('harmonic_sum')).toBe(true);
+        expect(spectrum_former.accepts_postcondition('candidate_sink')).toBe(false);
     });
 });

@@ -73,6 +73,8 @@ objects:
       description: Reshape records with a mapping expression.
       inputs: { min: 1, max: 1 }
       outputs: { min: 1, max: 1 }
+      precondition: ['*', '~file-source']
+      postcondition: ['*']
       required:
           - name: expression
             label: Mapping expression
@@ -87,6 +89,13 @@ Roles are derived from slot ranges: `inputs.max: 0` is a source,
 `outputs.max: 0` is a sink, and anything else is a transform. `min` is the
 required link count and `max` is the capacity. Property types are `string`,
 `text`, `password`, `number`, `boolean`, `select`, and `json`.
+
+`precondition` and `postcondition` list the object types a node accepts from
+upstream and emits to downstream. `*` accepts every type, a `~` prefix excludes
+a type, and bare names are explicit allow-list entries. A list containing only
+exclusions means "everything except these types"; omitting the field accepts
+everything. For example, `['*', '~fft']` accepts every neighbour except the
+FFT object type.
 
 Schemas can also be uploaded at runtime through Settings. An upload is parsed
 and fully validated before it replaces the active library; nodes whose type id
@@ -113,8 +122,10 @@ palette, and reserved as the exported entry and exit identifiers.
   cards onto shared port centerlines. Connected cards in adjacent columns line
   up exactly where the graph permits, so horizontal links stay horizontal and
   same-column links stay vertical instead of taking needless orthogonal steps.
-- Manual links reject missing objects, missing ports, full slots, duplicates,
-  self-links, indirect duplicates, and (when enabled) cycles.
+- Manual links reject missing objects, missing ports, full slots, duplicate
+  links, self-links, indirect duplicates, object-type conditions, and (when
+  enabled) cycles. Automatic linking applies the same conditions, so it only
+  connects compatible neighbours.
 - With acyclic enforcement off, loops are allowed and highlighted. Turning it
   back on keeps existing loops but marks their links and objects invalid.
 - Deleting an object removes its links and reconnects either side when that

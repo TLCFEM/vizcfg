@@ -13,6 +13,8 @@ objects:
       description: Read PSRFITS or filterbank observations and stream blocks into the dedispersion pipeline.
       icon: ⇣
       color: '#38bdf8'
+      precondition: ['*']
+      postcondition: ['injector', 'bandflip', 'rfi_mitigation', 'dedispersion', 'file_writer']
       inputs:
           min: 0
           max: 0
@@ -52,6 +54,9 @@ objects:
       description: Segment the observation and fan dedispersed trials into the configured search pipelines.
       icon: ◈
       color: '#8b5cf6'
+      precondition: ['dedispersion', 'dedispersion_plan']
+      postcondition:
+          ['dm_trial_aggregator', 'tdr_pipeline', 'ffa_pipeline', 'fdaj_pipeline', 'candidate_sink']
       inputs:
           min: 1
           max: 1
@@ -90,6 +95,8 @@ objects:
       description: Describe the coherent and incoherent DM trial grid.
       icon: ⋮
       color: '#0ea5e9'
+      precondition: ['*']
+      postcondition: ['dedispersion', 'search_orchestrator']
       inputs:
           min: 1
           max: 1
@@ -137,6 +144,8 @@ objects:
       description: Inject known pulsars or noise into the input stream for end-to-end tests.
       icon: ✚
       color: '#a78bfa'
+      precondition: ['input_stream', 'injector', 'bandflip', 'rfi_mitigation']
+      postcondition: ['injector', 'bandflip', 'rfi_mitigation', 'dedispersion', 'file_writer']
       inputs:
           min: 1
           max: 1
@@ -182,6 +191,8 @@ objects:
       description: Flip the frequency axis before dedispersion.
       icon: ⇅
       color: '#22d3ee'
+      precondition: ['input_stream', 'injector', 'bandflip', 'rfi_mitigation']
+      postcondition: ['injector', 'bandflip', 'rfi_mitigation', 'dedispersion', 'file_writer']
       inputs:
           min: 1
           max: 1
@@ -212,6 +223,8 @@ objects:
       description: Run a chain of RFI transforms over each block.
       icon: ◇
       color: '#f59e0b'
+      precondition: ['input_stream', 'injector', 'bandflip', 'rfi_mitigation']
+      postcondition: ['injector', 'bandflip', 'rfi_mitigation', 'dedispersion', 'file_writer']
       inputs:
           min: 1
           max: 1
@@ -259,6 +272,8 @@ objects:
       description: Write cleaned or dedispersed time-frequency blocks to disk.
       icon: ▥
       color: '#f43f5e'
+      precondition: ['input_stream', 'injector', 'bandflip', 'rfi_mitigation']
+      postcondition: ['*']
       inputs:
           min: 1
           max: 1
@@ -306,6 +321,19 @@ objects:
       description: Dedisperse the input stream into DM trials.
       icon: ⇉
       color: '#06b6d4'
+      precondition: ['input_stream', 'injector', 'bandflip', 'rfi_mitigation', 'dedispersion_plan']
+      postcondition:
+          [
+              'dm_trial_aggregator',
+              'search_orchestrator',
+              'tdr_pipeline',
+              'ffa_pipeline',
+              'fdaj_pipeline',
+              'fft',
+              'resampler',
+              'ffa_whitening',
+              'ffa',
+          ]
       inputs:
           min: 1
           max: 1
@@ -353,6 +381,8 @@ objects:
       description: Store dedispersed DM trials for one or more search pipelines.
       icon: ▦
       color: '#fb7185'
+      precondition: ['dedispersion', 'search_orchestrator']
+      postcondition: ['*']
       inputs:
           min: 1
           max: 1
@@ -382,6 +412,8 @@ objects:
       description: Time-domain acceleration search over dedispersed trials.
       icon: ⏱
       color: '#3b82f6'
+      precondition: ['dedispersion', 'search_orchestrator', 'resampling_plan']
+      postcondition: ['candidate_sink']
       inputs:
           min: 1
           max: 1
@@ -421,6 +453,8 @@ objects:
       description: Transform each trial to the Fourier domain.
       icon: ∿
       color: '#60a5fa'
+      precondition: ['dedispersion', 'search_orchestrator', 'resampler']
+      postcondition: ['deredden', 'resampler', 'fourier_resampler', 'spectrum_former']
       inputs:
           min: 1
           max: 1
@@ -444,6 +478,8 @@ objects:
       description: Suppress red noise and low-frequency leakage in the spectrum.
       icon: ◑
       color: '#818cf8'
+      precondition: ['fft']
+      postcondition: ['resampler', 'fourier_resampler', 'spectrum_former']
       inputs:
           min: 1
           max: 1
@@ -477,6 +513,8 @@ objects:
       description: Resample the Fourier spectrum to each acceleration trial.
       icon: ⇋
       color: '#a78bfa'
+      precondition: ['dedispersion', 'search_orchestrator', 'fft', 'deredden', 'resampling_plan']
+      postcondition: ['fft']
       inputs:
           min: 1
           max: 1
@@ -505,6 +543,8 @@ objects:
       description: Accelerations and tolerances used by the resampler.
       icon: ⌁
       color: '#c084fc'
+      precondition: ['*']
+      postcondition: ['resampler', 'tdr_pipeline']
       inputs:
           min: 1
           max: 1
@@ -546,6 +586,8 @@ objects:
       description: Combine Fourier harmonics into a search spectrum.
       icon: ≋
       color: '#38bdf8'
+      precondition: ['fft', 'deredden', 'fourier_resampler']
+      postcondition: ['harmonic_sum', 'fourier_harmonic_sum', 'peak_finder']
       inputs:
           min: 1
           max: 1
@@ -569,6 +611,8 @@ objects:
       description: Sum harmonics to improve sensitivity to narrow pulses.
       icon: Σ
       color: '#22d3ee'
+      precondition: ['spectrum_former']
+      postcondition: ['peak_finder']
       inputs:
           min: 1
           max: 1
@@ -594,6 +638,8 @@ objects:
       description: Detect candidate peaks in the search spectrum.
       icon: ▲
       color: '#fbbf24'
+      precondition: ['harmonic_sum', 'fourier_harmonic_sum', 'spectrum_former']
+      postcondition: ['harmonic_fold_distiller']
       inputs:
           min: 1
           max: 1
@@ -664,6 +710,8 @@ objects:
       description: Fold and cluster candidates across harmonics.
       icon: ⊛
       color: '#f472b6'
+      precondition: ['peak_finder']
+      postcondition: ['dm_resamp_distiller']
       inputs:
           min: 1
           max: 1
@@ -694,6 +742,8 @@ objects:
       description: Merge candidates that are consistent under DM and frequency tolerance.
       icon: ⊘
       color: '#e879f9'
+      precondition: ['harmonic_fold_distiller']
+      postcondition: ['candidate_sink']
       inputs:
           min: 1
           max: 1
@@ -737,6 +787,8 @@ objects:
       description: Fast-folding search over the dedispersed stream.
       icon: ⟳
       color: '#34d399'
+      precondition: ['dedispersion', 'search_orchestrator']
+      postcondition: ['candidate_sink']
       inputs:
           min: 1
           max: 1
@@ -761,6 +813,8 @@ objects:
       description: Whiten the time series before the FFA transform.
       icon: ◌
       color: '#4ade80'
+      precondition: ['dedispersion', 'search_orchestrator']
+      postcondition: ['ffa']
       inputs:
           min: 1
           max: 1
@@ -790,6 +844,8 @@ objects:
       description: Fold the stream over a range of trial periods.
       icon: ⟲
       color: '#22c55e'
+      precondition: ['dedispersion', 'search_orchestrator', 'ffa_whitening']
+      postcondition: ['ffa_peak_finder']
       inputs:
           min: 1
           max: 1
@@ -839,6 +895,8 @@ objects:
       description: Find and peel peaks from FFA period profiles.
       icon: ⛰
       color: '#eab308'
+      precondition: ['ffa']
+      postcondition: ['ffa_width_distiller']
       inputs:
           min: 1
           max: 1
@@ -881,6 +939,8 @@ objects:
       description: Merge FFA detections that share a width.
       icon: ⊞
       color: '#f59e0b'
+      precondition: ['ffa_peak_finder']
+      postcondition: ['ffa_dm_distiller']
       inputs:
           min: 1
           max: 1
@@ -904,6 +964,8 @@ objects:
       description: Cluster FFA detections across DM and period.
       icon: ⊠
       color: '#ef4444'
+      precondition: ['ffa_width_distiller']
+      postcondition: ['candidate_sink']
       inputs:
           min: 1
           max: 1
@@ -951,6 +1013,8 @@ objects:
       description: Fourier-domain acceleration and jerk search over dedispersed trials.
       icon: ∿
       color: '#0d9488'
+      precondition: ['dedispersion', 'search_orchestrator']
+      postcondition: ['candidate_sink']
       inputs:
           min: 1
           max: 1
@@ -982,6 +1046,8 @@ objects:
       description: Resample the spectrum over the (z, w) trial grid for FDAJ.
       icon: ⇌
       color: '#14b8a6'
+      precondition: ['fft', 'deredden']
+      postcondition: ['spectrum_former']
       inputs:
           min: 1
           max: 1
@@ -1039,6 +1105,8 @@ objects:
       description: Sum Fourier harmonics for the FDAJ search.
       icon: Σ
       color: '#2dd4bf'
+      precondition: ['spectrum_former']
+      postcondition: ['peak_finder']
       inputs:
           min: 1
           max: 1
@@ -1064,6 +1132,16 @@ objects:
       description: Write distilled candidate lists to disk.
       icon: ▣
       color: '#fda4af'
+      precondition:
+          [
+              'tdr_pipeline',
+              'fdaj_pipeline',
+              'ffa_pipeline',
+              'search_orchestrator',
+              'dm_resamp_distiller',
+              'ffa_dm_distiller',
+          ]
+      postcondition: ['*']
       inputs:
           min: 1
           max: 1

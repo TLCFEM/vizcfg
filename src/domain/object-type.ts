@@ -41,6 +41,13 @@ export interface SlotRange {
     max?: number;
 }
 
+/**
+ * A condition is a list of object type names. `*` accepts every type, a `~`
+ * prefix excludes a type, and a bare name allows only that type. An omitted
+ * condition accepts every type.
+ */
+export type ObjectCondition = string[];
+
 export interface ObjectTypeSchema {
     /** Unique machine name used by links and exported configuration. */
     type: string;
@@ -50,6 +57,10 @@ export interface ObjectTypeSchema {
     color?: string;
     inputs: SlotRange;
     outputs: SlotRange;
+    /** Object types accepted as upstream neighbours. */
+    precondition?: ObjectCondition;
+    /** Object types accepted as downstream neighbours. */
+    postcondition?: ObjectCondition;
     required?: PropertyDefinition[];
     optional?: PropertyDefinition[];
     builtin?: boolean;
@@ -81,6 +92,46 @@ export interface RoleGroup {
 const DEFAULT_COLOR = '#7dd3fc';
 const DEFAULT_ICON = '◆';
 const DEFAULT_SLOT_MAX = 1;
+const CONDITION_WILDCARD = '*';
+const CONDITION_EXCLUDE = '~';
+const DEFAULT_CONDITION: readonly string[] = Object.freeze([CONDITION_WILDCARD]);
+
+/**
+ * True when a condition allows a link to the given object type.
+ *
+ * A wildcard allows every type, exclusions always win, and bare names are
+ * explicit allow-list entries. A list that only contains exclusions is read as
+ * "everything except these types".
+ */
+export function condition_allows(condition: readonly string[], type_id: string): boolean {
+    const exclusions = condition
+        .filter((entry) => entry.startsWith(CONDITION_EXCLUDE))
+        .map((entry) => entry.slice(CONDITION_EXCLUDE.length));
+    if (exclusions.includes(CONDITION_WILDCARD) || exclusions.includes(type_id)) {
+        return false;
+    }
+
+    const has_allow_list = condition.some(
+        (entry) => entry === CONDITION_WILDCARD || !entry.startsWith(CONDITION_EXCLUDE),
+    );
+
+    if (!has_allow_list) {
+        // Exclusions imply a broad set, e.g. ["~FFT"] accepts everything else.
+        return condition.length > 0;
+    }
+
+    return condition.some((entry) => entry === CONDITION_WILDCARD || entry === type_id);
+}
+
+function normalize_condition(condition: ObjectCondition | undefined): readonly string[] {
+    if (condition === undefined) {
+        return DEFAULT_CONDITION;
+    }
+
+    return Object.freeze(
+        condition.map((entry) => entry.trim()).filter((entry) => entry.length > 0),
+    );
+}
 
 const ROLE_LABELS: Record<ObjectRole, string> = {
     source: 'Sources',
@@ -130,6 +181,8 @@ export class ObjectType {
     readonly max_inputs: number;
     readonly min_outputs: number;
     readonly max_outputs: number;
+    readonly precondition: readonly string[];
+    readonly postcondition: readonly string[];
     readonly required_properties: readonly PropertyDefinition[];
     readonly optional_properties: readonly PropertyDefinition[];
     readonly properties: readonly PropertyDefinition[];
@@ -148,6 +201,8 @@ export class ObjectType {
         this.max_inputs = inputs.max;
         this.min_outputs = outputs.min;
         this.max_outputs = outputs.max;
+        this.precondition = normalize_condition(schema.precondition);
+        this.postcondition = normalize_condition(schema.postcondition);
         this.required_properties = Object.freeze(normalize_properties(schema.required, true));
         this.optional_properties = Object.freeze(normalize_properties(schema.optional, false));
         this.properties = Object.freeze([...this.required_properties, ...this.optional_properties]);
@@ -170,6 +225,16 @@ export class ObjectType {
 
     get accepts_output(): boolean {
         return this.max_outputs > 0;
+    }
+
+    /** True when this object accepts the given object type as an input. */
+    accepts_precondition(type_id: string): boolean {
+        return condition_allows(this.precondition, type_id);
+    }
+
+    /** True when this object can feed the given object type as an output. */
+    accepts_postcondition(type_id: string): boolean {
+        return condition_allows(this.postcondition, type_id);
     }
 
     /** True when either direction can carry more than one link. */
@@ -375,6 +440,33 @@ export class ObjectTypeRegistry {
         for (const object_schema of [...(schema.objects ?? []), ...builtins]) {
             this.register(object_schema);
         }
+
+        this.validate_condition_references();
+    }
+
+    /** Conditions may only reference types that exist in this registry. */
+    private validate_condition_references(): void {
+        for (const object_type of this.types_by_id.values()) {
+            for (const [field, condition] of [
+                ['precondition', object_type.precondition],
+                ['postcondition', object_type.postcondition],
+            ] as const) {
+                for (const entry of condition) {
+                    const target = entry.startsWith(CONDITION_EXCLUDE)
+                        ? entry.slice(CONDITION_EXCLUDE.length)
+                        : entry;
+
+                    if (target === CONDITION_WILDCARD) {
+                        continue;
+                    }
+                    if (!this.types_by_id.has(target)) {
+                        throw new Error(
+                            `Object type "${object_type.id}" ${field} references unknown object type "${target}".`,
+                        );
+                    }
+                }
+            }
+        }
     }
 
     register(schema: ObjectTypeSchema): ObjectType {
@@ -445,6 +537,34 @@ export function parse_pipeline_schema(source: string, label = 'schema'): Pipelin
     return parsed as PipelineSchema;
 }
 
+function validate_condition(
+    schema: ObjectTypeSchema,
+    field: 'precondition' | 'postcondition',
+): void {
+    const condition = schema[field];
+    if (condition === undefined) {
+        return;
+    }
+    if (!Array.isArray(condition)) {
+        throw new Error(
+            `Object type "${schema.type}" ${field} must be a list of object type names.`,
+        );
+    }
+
+    for (const entry of condition) {
+        if (typeof entry !== 'string' || entry.trim() === '') {
+            throw new Error(
+                `Object type "${schema.type}" ${field} entries must be non-empty object type names.`,
+            );
+        }
+        if (entry.trim() === CONDITION_EXCLUDE) {
+            throw new Error(
+                `Object type "${schema.type}" ${field} exclusion must name an object type.`,
+            );
+        }
+    }
+}
+
 function validate_schema(schema: ObjectTypeSchema): void {
     if (!schema.type || !schema.name) {
         throw new Error('Object definitions require a type and a name.');
@@ -468,6 +588,9 @@ function validate_schema(schema: ObjectTypeSchema): void {
     if (inputs.max === 0 && outputs.max === 0) {
         throw new Error(`Object type "${schema.type}" must expose an input or an output slot.`);
     }
+
+    validate_condition(schema, 'precondition');
+    validate_condition(schema, 'postcondition');
 
     const property_names = new Set<string>();
 

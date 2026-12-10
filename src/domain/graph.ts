@@ -58,6 +58,18 @@ export function validate_connection(
     if (!to_node.accepts_input) {
         return { ok: false, reason: `${to_node.label} has no input port.` };
     }
+    if (!to_node.object_type.accepts_precondition(from_node.object_type.id)) {
+        return {
+            ok: false,
+            reason: `${to_node.label} does not accept input from ${from_node.label}.`,
+        };
+    }
+    if (!from_node.object_type.accepts_postcondition(to_node.object_type.id)) {
+        return {
+            ok: false,
+            reason: `${from_node.label} does not emit output to ${to_node.label}.`,
+        };
+    }
     if (edges.some((edge) => edge.from === from_id && edge.to === to_id)) {
         return { ok: false, reason: 'These objects are already linked.' };
     }

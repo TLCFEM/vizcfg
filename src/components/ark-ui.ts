@@ -1,6 +1,5 @@
 import type { JSX } from '@solidjs/web';
 import { Dialog as ArkDialog } from '@ark-ui/solid/dialog';
-import { Field as ArkField } from '@ark-ui/solid/field';
 import { TreeView as ArkTreeView } from '@ark-ui/solid/tree-view';
 
 interface LooseComponent {
@@ -17,7 +16,6 @@ interface LooseNamespace {
  * draft focused on the layout instead of vendor type workarounds.
  */
 export const Dialog = ArkDialog as unknown as LooseNamespace;
-export const Field = ArkField as unknown as LooseNamespace;
 export const TreeView = ArkTreeView as unknown as LooseNamespace;
 
 export { createTreeCollection } from '@ark-ui/solid/tree-view';

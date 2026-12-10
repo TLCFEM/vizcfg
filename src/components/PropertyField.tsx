@@ -1,5 +1,4 @@
 import { For, Show } from 'solid-js';
-import { Field } from './ark-ui';
 import type { PipelineNode } from '../domain/node';
 import type { PropertyDefinition, PropertyIssue } from '../domain/object-type';
 
@@ -13,17 +12,14 @@ interface PropertyFieldProps {
 export default function PropertyField(props: PropertyFieldProps) {
     const value = () => props.node().properties[props.property.key];
     const string_value = () => (value() === undefined || value() === null ? '' : String(value()));
+    const invalid = () => Boolean(props.issue());
 
     function handle_boolean_change(event: Event): void {
         props.on_change(props.property.key, (event.currentTarget as HTMLInputElement).checked);
     }
 
     return (
-        <Field.Root
-            class="property-field"
-            required={props.property.required}
-            invalid={Boolean(props.issue())}
-        >
+        <div class="property-field" data-invalid={invalid() ? '' : undefined}>
             <Show
                 when={props.property.type !== 'boolean'}
                 fallback={
@@ -45,23 +41,24 @@ export default function PropertyField(props: PropertyFieldProps) {
                     </label>
                 }
             >
-                <Field.Label class="property-field__label">
+                <label class="property-field__label">
                     {props.property.label}
                     <Show when={props.property.required}>
                         <span class="required-mark">*</span>
                     </Show>
-                </Field.Label>
+                </label>
 
                 <Show when={props.property.type === 'text' || props.property.type === 'json'}>
-                    <Field.Textarea
-                        /* eslint-disable-next-line solid/prefer-structured-class -- Ark UI needs a string class */
-                        class={`property-input property-input--textarea${
-                            props.property.type === 'json' ? ' property-input--code' : ''
-                        }`}
+                    <textarea
+                        class={[
+                            'property-input',
+                            'property-input--textarea',
+                            { 'property-input--code': props.property.type === 'json' },
+                        ]}
                         rows={props.property.type === 'json' ? 4 : 3}
                         value={string_value()}
                         placeholder={props.property.placeholder}
-                        onInput={(event: Event) =>
+                        onInput={(event) =>
                             props.on_change(
                                 props.property.key,
                                 (event.currentTarget as HTMLTextAreaElement).value,
@@ -71,10 +68,10 @@ export default function PropertyField(props: PropertyFieldProps) {
                 </Show>
 
                 <Show when={props.property.type === 'select'}>
-                    <Field.Select
+                    <select
                         class="property-input property-input--select"
                         value={string_value()}
-                        onChange={(event: Event) =>
+                        onChange={(event) =>
                             props.on_change(
                                 props.property.key,
                                 (event.currentTarget as HTMLSelectElement).value,
@@ -90,7 +87,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                         <For each={props.property.options ?? []}>
                             {(option) => <option value={option}>{option}</option>}
                         </For>
-                    </Field.Select>
+                    </select>
                 </Show>
 
                 <Show
@@ -100,7 +97,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                         props.property.type === 'number'
                     }
                 >
-                    <Field.Input
+                    <input
                         class="property-input"
                         type={props.property.type === 'number' ? 'number' : props.property.type}
                         value={string_value()}
@@ -108,7 +105,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                         min={props.property.min}
                         max={props.property.max}
                         step={props.property.step}
-                        onInput={(event: Event) =>
+                        onInput={(event) =>
                             props.on_change(
                                 props.property.key,
                                 (event.currentTarget as HTMLInputElement).value,
@@ -119,15 +116,11 @@ export default function PropertyField(props: PropertyFieldProps) {
             </Show>
 
             <Show when={props.property.description}>
-                <Field.HelperText class="property-field__hint">
-                    {props.property.description}
-                </Field.HelperText>
+                <p class="property-field__hint">{props.property.description}</p>
             </Show>
             <Show when={props.issue()}>
-                <Field.ErrorText class="property-field__error">
-                    {props.issue()!.message}
-                </Field.ErrorText>
+                <p class="property-field__error">{props.issue()!.message}</p>
             </Show>
-        </Field.Root>
+        </div>
     );
 }

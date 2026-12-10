@@ -383,16 +383,18 @@ export function distance(left: Point, right: Point): number {
  *
  * The behaviour is deliberately ordered and easy to reason about:
  *
- * 1. Insertion — when the object has both ports and was dropped on a link, the
- *    link is replaced by `upstream -> object -> downstream`. This is the
- *    "squeezed into the chain" case.
+ * 1. Insertion — when the object has both ports, was dropped on a link, and the
+ *    link's source has no free output slot, the link is replaced by
+ *    `upstream -> object -> downstream`. This is the "squeezed into the chain"
+ *    case.
  * 2. Adjacency — otherwise the object links to its nearest compatible
  *    upstream/downstream neighbours, filling as many declared slots as
  *    possible. Terminal objects may connect across the whole canvas;
  *    transforms only connect within the snap radius.
  * 3. Capacity — downstream targets with an empty input slot are filled first.
  *    When every reachable target is full, the existing incoming link nearest
- *    the drop gives up its slot to the new object.
+ *    the drop gives up its slot to the new object. Links that keep an upstream
+ *    neighbour connected to its existing target are always left intact.
  *
  * Every candidate edge goes through `validate_connection`, so auto-linking
  * follows exactly the same capacity, duplicate, direction, and cycle rules as
@@ -418,20 +420,38 @@ export function auto_connect(
 
     if (wants_input && wants_output) {
         const insertion = find_insertion(nodes, edges, new_node, snap_radius);
-        if (insertion) {
-            const without_link = edges.filter((edge) => edge.id !== insertion.edge.id);
-            const first = add_valid_link(
-                nodes,
-                without_link,
-                insertion.from_node.id,
-                new_node.id,
-                rules,
-            );
-            const second =
-                first && add_valid_link(nodes, first, new_node.id, insertion.to_node.id, rules);
 
-            if (first && second) {
-                return deduplicate_edges(second);
+        if (insertion) {
+            // A free output slot on the upstream object means the drop can
+            // become a new branch. Splitting would discard an existing link
+            // for no reason, so keep the chain and attach beside it.
+            if (has_free_output(insertion.from_node, edges)) {
+                const branch = add_valid_link(
+                    nodes,
+                    edges,
+                    insertion.from_node.id,
+                    new_node.id,
+                    rules,
+                );
+
+                if (branch) {
+                    return connect_adjacent(nodes, branch, new_node, snap_radius, rules);
+                }
+            } else {
+                const without_link = edges.filter((edge) => edge.id !== insertion.edge.id);
+                const first = add_valid_link(
+                    nodes,
+                    without_link,
+                    insertion.from_node.id,
+                    new_node.id,
+                    rules,
+                );
+                const second =
+                    first && add_valid_link(nodes, first, new_node.id, insertion.to_node.id, rules);
+
+                if (first && second) {
+                    return deduplicate_edges(second);
+                }
             }
         }
     }
@@ -557,20 +577,12 @@ function find_insertion(
 }
 
 /**
- * Drop direct edges from an upstream neighbour that was just linked to the new
- * object. If the neighbour also feeds the downstream candidate, the new path
- * makes that old edge redundant.
+ * True when one of the upstream neighbours the new object just linked to is
+ * already feeding this downstream candidate. The existing direct link wins:
+ * the new object becomes an additional branch instead of replacing it.
  */
-function without_direct_links(
-    edges: Edge[],
-    used_upstream: Set<string>,
-    target_id: string,
-): Edge[] {
-    if (used_upstream.size === 0) {
-        return edges;
-    }
-
-    return edges.filter((edge) => !(edge.to === target_id && used_upstream.has(edge.from)));
+function has_direct_link(edges: Edge[], used_upstream: Set<string>, target_id: string): boolean {
+    return edges.some((edge) => edge.to === target_id && used_upstream.has(edge.from));
 }
 
 /**
@@ -615,7 +627,9 @@ function connect_adjacent(
     rules: ConnectionRules,
 ): Edge[] {
     let next_edges = [...edges];
-    const used_upstream = new Set<string>();
+    const used_upstream = new Set(
+        edges.filter((edge) => edge.to === new_node.id).map((edge) => edge.from),
+    );
     const input_limit = new_node.accepts_output ? snap_radius : Number.POSITIVE_INFINITY;
     const output_limit = new_node.accepts_input ? snap_radius : Number.POSITIVE_INFINITY;
 
@@ -676,20 +690,17 @@ function connect_adjacent(
             if (used_upstream.has(candidate.node.id)) {
                 continue;
             }
+            if (has_direct_link(next_edges, used_upstream, candidate.node.id)) {
+                continue;
+            }
 
-            const without_redundant_links = without_direct_links(
-                next_edges,
-                used_upstream,
-                candidate.node.id,
-            );
-
-            if (!has_free_input(candidate.node, without_redundant_links)) {
+            if (!has_free_input(candidate.node, next_edges)) {
                 continue;
             }
 
             const with_link = add_valid_link(
                 nodes,
-                without_redundant_links,
+                next_edges,
                 new_node.id,
                 candidate.node.id,
                 rules,
@@ -712,17 +723,14 @@ function connect_adjacent(
             if (used_upstream.has(candidate.node.id) || connected_targets.has(candidate.node.id)) {
                 continue;
             }
+            if (has_direct_link(next_edges, used_upstream, candidate.node.id)) {
+                continue;
+            }
 
-            const without_redundant_links = without_direct_links(
-                next_edges,
-                used_upstream,
-                candidate.node.id,
-            );
-
-            if (has_free_input(candidate.node, without_redundant_links)) {
+            if (has_free_input(candidate.node, next_edges)) {
                 const with_link = add_valid_link(
                     nodes,
-                    without_redundant_links,
+                    next_edges,
                     new_node.id,
                     candidate.node.id,
                     rules,
@@ -736,13 +744,11 @@ function connect_adjacent(
 
             for (const replacement of replacement_candidates(
                 nodes,
-                without_redundant_links,
+                next_edges,
                 candidate.node,
                 new_node,
             )) {
-                const without_replacement = without_redundant_links.filter(
-                    (edge) => edge.id !== replacement.id,
-                );
+                const without_replacement = next_edges.filter((edge) => edge.id !== replacement.id);
                 const with_link = add_valid_link(
                     nodes,
                     without_replacement,

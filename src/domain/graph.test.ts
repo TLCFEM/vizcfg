@@ -373,6 +373,54 @@ describe('auto_connect', () => {
         expect(result.map((edge) => edge.id)).toEqual(['start->middle', 'middle->end']);
     });
 
+    it('branches from a source with a free output slot instead of splitting its link', () => {
+        const branch_type = make_type({
+            type: 'branch',
+            inputs: { min: 0, max: 0 },
+            outputs: { min: 0, max: 2 },
+        });
+        const start = node('start', branch_type, 0, 0);
+        const end = node('end', sink_type, 600, 0);
+        const added = node('added', map_type, 300, 0);
+        const edges = [make_edge('start', 'end')];
+
+        const result = auto_connect([start, end, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['start->end', 'start->added']);
+    });
+
+    it('branches from the link source even when the drop is far from it', () => {
+        const branch_type = make_type({
+            type: 'branch',
+            inputs: { min: 0, max: 0 },
+            outputs: { min: 0, max: 2 },
+        });
+        const start = node('start', branch_type, 0, 0);
+        const end = node('end', sink_type, 1200, 0);
+        const added = node('added', map_type, 550, 0);
+        const edges = [make_edge('start', 'end')];
+
+        const result = auto_connect([start, end, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['start->end', 'start->added']);
+    });
+
+    it('keeps an existing direct link when the target also has a free slot', () => {
+        const branch_type = make_type({
+            type: 'branch',
+            inputs: { min: 0, max: 0 },
+            outputs: { min: 0, max: 2 },
+        });
+        const start = node('start', branch_type, 0, 0);
+        const end = node('end', join_type, 600, 0);
+        const added = node('added', map_type, 300, 0);
+        const edges = [make_edge('start', 'end')];
+
+        const result = auto_connect([start, end, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['start->end', 'start->added']);
+    });
+
     it('splits a link even when its endpoints are outside the snap radius', () => {
         const start = node('start', source_type, 0, 0);
         const end = node('end', sink_type, 3000, 0);

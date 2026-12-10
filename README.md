@@ -102,12 +102,13 @@ palette, and reserved as the exported entry and exit identifiers.
 - Links leave the right edge and enter the left edge. Each link gets its own
   slot; there are cubic and orthogonal routing modes.
 - Automatic linking on drop connects the nearest compatible upstream and
-  downstream objects within the snap radius, reusing the slot freed by an
-  inserted direct link. Empty input slots are filled before replacing anything;
-  when every reachable downstream target is full, the incoming link nearest the
-  drop makes room for the new object. A source or sink dropped farther away
-  still attaches to the nearest free port so terminal objects are not left
-  disconnected.
+  downstream objects within the snap radius. A transform dropped on a link
+  branches from the upstream object when that object still has an output slot,
+  keeping the existing link intact; otherwise the link is split. Empty input
+  slots are filled before replacing anything; when every reachable downstream
+  target is full, the incoming link nearest the drop makes room for the new
+  object. A source or sink dropped farther away still attaches to the nearest
+  free port so terminal objects are not left disconnected.
 - Manual links reject missing objects, missing ports, full slots, duplicates,
   self-links, indirect duplicates, and (when enabled) cycles.
 - With acyclic enforcement off, loops are allowed and highlighted. Turning it

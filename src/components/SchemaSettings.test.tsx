@@ -4,6 +4,7 @@ import { render } from '@solidjs/web';
 import SchemaSettings from './SchemaSettings';
 import { create_schema_controller } from '../domain/schema';
 import { create_pipeline_controller } from '../domain/pipeline';
+import { require_button } from '../test/dom';
 
 const disposers: Array<() => void> = [];
 
@@ -18,16 +19,6 @@ function mount() {
     flush();
 
     return { container, schema, controller };
-}
-
-function button_with_text(container: HTMLElement, label: string): HTMLButtonElement {
-    const button = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-        (candidate) => candidate.textContent?.trim() === label,
-    );
-    if (!button) {
-        throw new Error(`No button labelled ${label}.`);
-    }
-    return button;
 }
 
 function schema_select(container: HTMLElement): HTMLSelectElement {
@@ -55,7 +46,7 @@ describe('SchemaSettings', () => {
         expect(select.textContent).toContain('Custom file');
         expect(file_input).not.toBeNull();
         expect(file_input?.accept).toContain('.yaml');
-        expect(button_with_text(container, 'Restore default')).toBeDefined();
+        expect(require_button(container, 'Restore default')).toBeDefined();
     });
 
     it('loads the bundled PAL schema when chosen from the dropdown', async () => {

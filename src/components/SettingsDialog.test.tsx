@@ -3,6 +3,7 @@ import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import SettingsDialog from './SettingsDialog';
 import { THEME_STORAGE_KEY, create_canvas_settings } from '../domain/settings';
+import { find_button } from '../test/dom';
 
 const disposers: Array<() => void> = [];
 
@@ -12,12 +13,6 @@ function mount(settings = create_canvas_settings()) {
     disposers.push(render(() => <SettingsDialog settings={settings} />, container));
 
     return { container, settings };
-}
-
-function button_with_text(label: string): HTMLButtonElement | undefined {
-    return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-        (button) => button.textContent?.trim() === label,
-    );
 }
 
 afterEach(() => {
@@ -94,21 +89,21 @@ describe('SettingsDialog', () => {
         expect(dialog.textContent).toContain('Theme');
         expect(dialog.textContent).toContain('Follow the system appearance');
         expect(settings.theme()).toBe('system');
-        expect(button_with_text('System')?.getAttribute('aria-pressed')).toBe('true');
+        expect(find_button(document, 'System')?.getAttribute('aria-pressed')).toBe('true');
 
-        button_with_text('Light')!.click();
+        find_button(document, 'Light')!.click();
         flush();
 
         expect(settings.theme()).toBe('light');
-        expect(button_with_text('Light')?.getAttribute('aria-pressed')).toBe('true');
-        expect(button_with_text('System')?.getAttribute('aria-pressed')).toBe('false');
+        expect(find_button(document, 'Light')?.getAttribute('aria-pressed')).toBe('true');
+        expect(find_button(document, 'System')?.getAttribute('aria-pressed')).toBe('false');
 
-        button_with_text('Dark')!.click();
+        find_button(document, 'Dark')!.click();
         flush();
 
         expect(settings.theme()).toBe('dark');
-        expect(button_with_text('Dark')?.getAttribute('aria-pressed')).toBe('true');
-        expect(button_with_text('Light')?.getAttribute('aria-pressed')).toBe('false');
+        expect(find_button(document, 'Dark')?.getAttribute('aria-pressed')).toBe('true');
+        expect(find_button(document, 'Light')?.getAttribute('aria-pressed')).toBe('false');
     });
 
     it('shows the current setting values and toggles snapping', async () => {

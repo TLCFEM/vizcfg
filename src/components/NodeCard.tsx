@@ -26,7 +26,6 @@ interface DragState {
 }
 
 export default function NodeCard(props: NodeCardProps) {
-    let card_ref: HTMLDivElement | undefined;
     let drag_state: DragState | null = null;
 
     const node = () => props.node();
@@ -42,10 +41,6 @@ export default function NodeCard(props: NodeCardProps) {
 
         const target = event.target as HTMLElement;
         if (target.closest('button')) {
-            return;
-        }
-
-        if (!card_ref) {
             return;
         }
 
@@ -76,11 +71,15 @@ export default function NodeCard(props: NodeCardProps) {
         });
     }
 
-    function handle_pointer_up(event: PointerEvent): void {
+    function handle_pointer_end(event: PointerEvent): void {
         if (!drag_state || event.pointerId !== drag_state.pointer_id) {
             return;
         }
-        (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
+
+        const target = event.currentTarget as HTMLElement;
+        if (target.hasPointerCapture(event.pointerId)) {
+            target.releasePointerCapture(event.pointerId);
+        }
         drag_state = null;
     }
 
@@ -109,7 +108,6 @@ export default function NodeCard(props: NodeCardProps) {
 
     return (
         <div
-            ref={card_ref}
             class={[
                 'node-card',
                 {
@@ -132,7 +130,8 @@ export default function NodeCard(props: NodeCardProps) {
                 class="node-card__header"
                 onPointerDown={handle_pointer_down}
                 onPointerMove={handle_pointer_move}
-                onPointerUp={handle_pointer_up}
+                onPointerUp={handle_pointer_end}
+                onPointerCancel={handle_pointer_end}
             >
                 <span class="node-card__icon">{object_type().icon}</span>
                 <div class="node-card__titles">

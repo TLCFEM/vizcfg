@@ -1,4 +1,5 @@
 import { PipelineNode } from './node';
+import { pluralize } from './format';
 
 export interface Edge {
     id: string;
@@ -63,18 +64,20 @@ export function validate_connection(
     if (output_links >= from_node.object_type.max_outputs) {
         return {
             ok: false,
-            reason: `${from_node.label} already uses all ${from_node.object_type.max_outputs} output slot${
-                from_node.object_type.max_outputs === 1 ? '' : 's'
-            }.`,
+            reason: `${from_node.label} already uses all ${pluralize(
+                from_node.object_type.max_outputs,
+                'output slot',
+            )}.`,
         };
     }
     const input_links = edges.filter((edge) => edge.to === to_id).length;
     if (input_links >= to_node.object_type.max_inputs) {
         return {
             ok: false,
-            reason: `${to_node.label} already uses all ${to_node.object_type.max_inputs} input slot${
-                to_node.object_type.max_inputs === 1 ? '' : 's'
-            }.`,
+            reason: `${to_node.label} already uses all ${pluralize(
+                to_node.object_type.max_inputs,
+                'input slot',
+            )}.`,
         };
     }
     if (path_exists(edges, from_id, to_id)) {
@@ -717,9 +720,11 @@ export function topological_order(nodes: PipelineNode[], edges: Edge[]): Pipelin
         }
     }
 
+    const ordered_ids = new Set(ordered.map((node) => node.id));
     for (const node of nodes) {
-        if (!ordered.some((ordered_node) => ordered_node.id === node.id)) {
+        if (!ordered_ids.has(node.id)) {
             ordered.push(node);
+            ordered_ids.add(node.id);
         }
     }
 

@@ -235,6 +235,45 @@ describe('NodeCard', () => {
         expect(on_select).toHaveBeenCalledWith('node');
     });
 
+    it('stops moving when the pointer drag is cancelled', () => {
+        const { card, on_move } = mount();
+        const header = card.querySelector<HTMLElement>('.node-card__header')!;
+
+        header.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 10,
+                clientY: 20,
+                pointerId: 1,
+            }),
+        );
+        header.dispatchEvent(
+            new PointerEvent('pointermove', {
+                bubbles: true,
+                clientX: 50,
+                clientY: 60,
+                pointerId: 1,
+            }),
+        );
+        flush();
+
+        expect(on_move).toHaveBeenCalledTimes(1);
+
+        header.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1 }));
+        header.dispatchEvent(
+            new PointerEvent('pointermove', {
+                bubbles: true,
+                clientX: 90,
+                clientY: 100,
+                pointerId: 1,
+            }),
+        );
+        flush();
+
+        expect(on_move).toHaveBeenCalledTimes(1);
+    });
+
     it('deletes the object without selecting it', () => {
         const { container, on_select, on_delete } = mount();
         const delete_button = container.querySelector<HTMLButtonElement>('.node-card__delete')!;

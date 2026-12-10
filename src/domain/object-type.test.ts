@@ -198,6 +198,7 @@ describe('ObjectType properties', () => {
         expect(object_type.coerce_value(count, '42')).toBe(42);
         expect(object_type.coerce_value(count, ' 3.5 ')).toBe(3.5);
         expect(object_type.coerce_value(count, '')).toBeUndefined();
+        expect(object_type.coerce_value(count, '   ')).toBeUndefined();
         expect(object_type.coerce_value(count, null)).toBeUndefined();
         expect(object_type.coerce_value(count, 'not-a-number')).toBe('not-a-number');
         expect(object_type.coerce_value(pretty, 0)).toBe(false);
@@ -223,7 +224,10 @@ describe('ObjectType validation', () => {
         );
 
         expect(object_type.validate({})).toEqual([{ key: 'url', message: 'URL is required.' }]);
-        expect(object_type.validate({ url: '   ' })).toEqual([]);
+        expect(object_type.validate({ url: '   ' })).toEqual([
+            { key: 'url', message: 'URL is required.' },
+        ]);
+        expect(object_type.validate({ url: ' https://example.com ' })).toEqual([]);
     });
 
     it('accepts a complete value set', () => {

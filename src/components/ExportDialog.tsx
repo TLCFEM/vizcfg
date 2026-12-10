@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js';
+import { createSignal, onCleanup } from 'solid-js';
 import { Dialog } from './ark-ui';
 import { Portal } from '@solidjs/web';
 import type { PipelineController } from '../domain/pipeline';
@@ -10,14 +10,26 @@ interface ExportDialogProps {
 
 export default function ExportDialog(props: ExportDialogProps) {
     const [copied, set_copied] = createSignal(false);
+    let copied_timer: ReturnType<typeof setTimeout> | undefined;
+
+    onCleanup(() => {
+        if (copied_timer !== undefined) {
+            clearTimeout(copied_timer);
+        }
+    });
 
     const yaml_text = () => config_to_yaml(props.controller.export_config());
 
     async function copy_to_clipboard(): Promise<void> {
         try {
             await navigator.clipboard.writeText(yaml_text());
+
+            if (copied_timer !== undefined) {
+                clearTimeout(copied_timer);
+            }
+
             set_copied(true);
-            setTimeout(() => set_copied(false), 1400);
+            copied_timer = setTimeout(() => set_copied(false), 1400);
         } catch {
             set_copied(false);
         }
@@ -29,8 +41,14 @@ export default function ExportDialog(props: ExportDialogProps) {
         const anchor = document.createElement('a');
         anchor.href = url;
         anchor.download = 'pipeline.yaml';
+        anchor.style.display = 'none';
+
+        // Some browsers ignore clicks on detached anchors, and revoking the URL
+        // synchronously can cancel the download before it starts.
+        document.body.append(anchor);
         anchor.click();
-        URL.revokeObjectURL(url);
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
     }
 
     return (

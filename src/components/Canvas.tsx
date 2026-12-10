@@ -31,12 +31,16 @@ const PAN_THRESHOLD = 3;
 const LINK_FALLBACK_COLOR = '#53627d';
 const LINK_INVALID_COLOR = '#fb7185';
 
+function link_dom_id(prefix: string, edge_id: string): string {
+    return `${prefix}-${encodeURIComponent(edge_id)}`;
+}
+
 function link_gradient_id(edge_id: string): string {
-    return `link-gradient-${edge_id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`;
+    return link_dom_id('link-gradient', edge_id);
 }
 
 function link_marker_id(edge_id: string): string {
-    return `link-arrow-${edge_id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`;
+    return link_dom_id('link-arrow', edge_id);
 }
 
 interface PanState {

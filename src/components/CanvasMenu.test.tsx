@@ -5,6 +5,7 @@ import CanvasMenu from './CanvasMenu';
 import { THEME_STORAGE_KEY } from '../domain/settings';
 import { create_schema_controller } from '../domain/schema';
 import { create_pipeline_controller } from '../domain/pipeline';
+import { require_button } from '../test/dom';
 
 const disposers: Array<() => void> = [];
 
@@ -17,16 +18,6 @@ function mount() {
     flush();
 
     return { container, controller };
-}
-
-function button_with_text(container: HTMLElement, label: string): HTMLButtonElement {
-    const button = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-        (candidate) => candidate.textContent?.trim() === label,
-    );
-    if (!button) {
-        throw new Error(`No button labelled ${label}.`);
-    }
-    return button;
 }
 
 afterEach(() => {
@@ -42,9 +33,9 @@ describe('CanvasMenu', () => {
         const { container } = mount();
 
         expect(container.textContent).toContain('Pipeline');
-        expect(button_with_text(container, 'Export YAML')).toBeDefined();
-        expect(button_with_text(container, 'Tidy up')).toBeDefined();
-        expect(button_with_text(container, 'Reset')).toBeDefined();
+        expect(require_button(container, 'Export YAML')).toBeDefined();
+        expect(require_button(container, 'Tidy up')).toBeDefined();
+        expect(require_button(container, 'Reset')).toBeDefined();
 
         expect(container.textContent).toContain('Object schema');
         expect(container.textContent).toContain('Default pipeline schema');
@@ -52,7 +43,7 @@ describe('CanvasMenu', () => {
         expect(container.textContent).toContain('Load schema');
         expect(container.textContent).toContain('PAL example');
         expect(container.textContent).toContain('Custom file');
-        expect(button_with_text(container, 'Restore default')).toBeDefined();
+        expect(require_button(container, 'Restore default')).toBeDefined();
     });
 
     it('collapses and expands the panel body', () => {
@@ -83,7 +74,7 @@ describe('CanvasMenu', () => {
 
         expect(controller.nodes()).toHaveLength(1);
 
-        button_with_text(container, 'Reset').click();
+        require_button(container, 'Reset').click();
         flush();
 
         expect(controller.nodes()).toHaveLength(0);

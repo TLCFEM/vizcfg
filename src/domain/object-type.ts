@@ -1,4 +1,5 @@
 import { parse as parse_yaml } from 'yaml';
+import { pluralize } from './format';
 
 /**
  * The role is derived from the slot counts: an object without input slots is
@@ -202,10 +203,10 @@ export class ObjectType {
     coerce_value(property: PropertyDefinition, value: unknown): unknown {
         switch (property.type) {
             case 'number': {
-                if (value === '' || value === null || value === undefined) {
+                if (is_empty_value(value)) {
                     return undefined;
                 }
-                const number_value = Number(value);
+                const number_value = Number(typeof value === 'string' ? value.trim() : value);
                 return Number.isFinite(number_value) ? number_value : value;
             }
             case 'boolean': {
@@ -230,7 +231,7 @@ export class ObjectType {
 
         for (const property of this.properties) {
             const value = values[property.name];
-            const is_empty = value === undefined || value === null || value === '';
+            const is_empty = is_empty_value(value);
 
             if (property.required && is_empty) {
                 issues.push({ key: property.name, message: `${property.label} is required.` });
@@ -315,13 +316,13 @@ function slot_issues(
     if (count < bounds.min) {
         issues.push({
             key,
-            message: `Needs at least ${bounds.min} ${noun} ${bounds.min === 1 ? 'link' : 'links'} (has ${count}).`,
+            message: `Needs at least ${pluralize(bounds.min, `${noun} link`)} (has ${count}).`,
         });
     }
     if (count > bounds.max) {
         issues.push({
             key,
-            message: `Allows at most ${bounds.max} ${noun} ${bounds.max === 1 ? 'link' : 'links'} (has ${count}).`,
+            message: `Allows at most ${pluralize(bounds.max, `${noun} link`)} (has ${count}).`,
         });
     }
 
@@ -347,6 +348,15 @@ function empty_value_for(property_type: PropertyType): unknown {
         default:
             return '';
     }
+}
+
+/** A required field is empty when it has no value or only whitespace. */
+function is_empty_value(value: unknown): boolean {
+    if (value === undefined || value === null) {
+        return true;
+    }
+
+    return typeof value === 'string' && value.trim() === '';
 }
 
 export function create_object_type(schema: ObjectTypeSchema): ObjectType {

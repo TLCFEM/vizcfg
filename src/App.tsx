@@ -20,7 +20,7 @@ export default function App() {
         enforce_acyclic: settings.acyclic_required,
     });
     const connection_tool = create_connection_tool(controller);
-    const stats = () => controller.stats();
+    const stats = controller.stats;
 
     onSettled(() => {
         const handle_key_down = (event: KeyboardEvent) => {
@@ -54,10 +54,12 @@ export default function App() {
 
                 <div class="stats" aria-label="Pipeline statistics">
                     <span class="stat">
-                        <strong>{String(stats().nodes)}</strong> objects
+                        <strong>{String(stats().nodes)}</strong>{' '}
+                        {stats().nodes === 1 ? 'object' : 'objects'}
                     </span>
                     <span class="stat">
-                        <strong>{String(stats().links)}</strong> links
+                        <strong>{String(stats().links)}</strong>{' '}
+                        {stats().links === 1 ? 'link' : 'links'}
                     </span>
                     <span class={['stat', { 'stat--warning': stats().invalid > 0 }]}>
                         <strong>{String(stats().invalid)}</strong> invalid

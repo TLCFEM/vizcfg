@@ -145,8 +145,8 @@ export default function SchemaSettings(props: SchemaSettingsProps) {
             <div class="settings-schema__source">
                 <span class="settings-section__meta">Source: {props.schema.info().source}</span>
                 <span class="settings-section__meta">
-                    {props.schema.registry().schema_name} · {props.schema.registry().all().length}{' '}
-                    registered types
+                    {props.schema.registry().schema_name} ·{' '}
+                    {pluralize(props.schema.registry().all().length, 'registered type')}
                 </span>
             </div>
 

@@ -4,7 +4,7 @@ import CanvasMenu from './components/CanvasMenu';
 import ConnectionToolbar from './components/ConnectionToolbar';
 import Inspector from './components/Inspector';
 import Palette from './components/Palette';
-import TopbarActions from './components/TopbarActions';
+import SettingsDialog from './components/SettingsDialog';
 import { create_connection_tool } from './domain/connection-tool';
 import { create_pipeline_controller } from './domain/pipeline';
 import { create_schema_controller } from './domain/schema';
@@ -64,7 +64,9 @@ export default function App() {
                     </span>
                 </div>
 
-                <TopbarActions settings={settings} controller={controller} />
+                <div class="topbar__actions">
+                    <SettingsDialog settings={settings} />
+                </div>
             </header>
 
             <main class="workspace">

@@ -1,0 +1,561 @@
+import { describe, expect, it } from 'vitest';
+import {
+    PIPELINE_NODE_HEIGHT,
+    PIPELINE_NODE_WIDTH,
+    auto_connect,
+    deduplicate_edges,
+    distance,
+    edge_id,
+    edge_midpoint,
+    edge_path,
+    endpoint_slot_count,
+    input_port,
+    input_port_at,
+    make_room_for_node,
+    output_port,
+    output_port_at,
+    path_exists,
+    port_slot,
+    remove_node_and_reconnect,
+    resolve_edge_ports,
+    topological_order,
+    validate_connection,
+} from './graph';
+import { make_edge, make_node, make_type } from '../test/factories';
+
+const source_type = make_type({
+    type: 'source',
+    inputs: { min: 0, max: 0 },
+    outputs: { min: 0, max: 1 },
+});
+
+const sink_type = make_type({
+    type: 'sink',
+    inputs: { min: 0, max: 1 },
+    outputs: { min: 0, max: 0 },
+});
+
+const map_type = make_type({
+    type: 'map',
+    inputs: { min: 1, max: 1 },
+    outputs: { min: 1, max: 1 },
+});
+
+const join_type = make_type({
+    type: 'join',
+    inputs: { min: 2, max: 2 },
+    outputs: { min: 1, max: 1 },
+});
+
+const split_type = make_type({
+    type: 'split',
+    inputs: { min: 1, max: 1 },
+    outputs: { min: 1, max: 2 },
+});
+
+function node(id: string, type = map_type, x = 0, y = 0): ReturnType<typeof make_node> {
+    return make_node(id, type, { x, y });
+}
+
+describe('edge identity', () => {
+    it('builds stable ids from both endpoints', () => {
+        expect(edge_id('a', 'b')).toBe('a->b');
+    });
+});
+
+describe('ports and slots', () => {
+    it('places the default ports at the vertical centre', () => {
+        const current = node('n', map_type, 10, 20);
+
+        expect(input_port(current)).toEqual({ x: 10, y: 20 + PIPELINE_NODE_HEIGHT / 2 });
+        expect(output_port(current)).toEqual({
+            x: 10 + PIPELINE_NODE_WIDTH,
+            y: 20 + PIPELINE_NODE_HEIGHT / 2,
+        });
+    });
+
+    it('places ports at explicit slots', () => {
+        const current = node('n', map_type, 0, 0);
+
+        expect(input_port_at(current, 0)).toEqual({ x: 0, y: 0 });
+        expect(output_port_at(current, 1)).toEqual({
+            x: PIPELINE_NODE_WIDTH,
+            y: PIPELINE_NODE_HEIGHT,
+        });
+    });
+
+    it('spreads slots evenly with the centre reserved for a single link', () => {
+        expect(port_slot(0, 1)).toBe(0.5);
+        expect(port_slot(0, 2)).toBeCloseTo(1 / 3);
+        expect(port_slot(1, 2)).toBeCloseTo(2 / 3);
+        expect(port_slot(0, 3)).toBeCloseTo(0.25);
+        expect(port_slot(2, 3)).toBeCloseTo(0.75);
+    });
+
+    it('draws at least the declared capacity', () => {
+        expect(endpoint_slot_count(0, 3)).toBe(3);
+        expect(endpoint_slot_count(2, 3)).toBe(3);
+        expect(endpoint_slot_count(5, 3)).toBe(5);
+    });
+});
+
+describe('resolve_edge_ports', () => {
+    it('keeps a single link on the centre of both objects', () => {
+        const from = node('from', map_type, 0, 0);
+        const to = node('to', map_type, 400, 0);
+        const ports = resolve_edge_ports([make_edge('from', 'to')], [from, to]);
+
+        expect(ports.get('from->to')).toEqual({
+            from: { x: PIPELINE_NODE_WIDTH, y: PIPELINE_NODE_HEIGHT / 2 },
+            to: { x: 400, y: PIPELINE_NODE_HEIGHT / 2 },
+        });
+    });
+
+    it('uses the declared capacity even before every slot is linked', () => {
+        const from = node('from', split_type, 0, 0);
+        const to = node('to', map_type, 400, 0);
+        const ports = resolve_edge_ports([make_edge('from', 'to')], [from, to]);
+
+        expect(ports.get('from->to')?.from.y).toBeCloseTo(PIPELINE_NODE_HEIGHT / 3);
+    });
+
+    it('sorts fan-out slots by the vertical position of the targets', () => {
+        const from = node('from', split_type, 0, 0);
+        const upper = node('upper', map_type, 400, 0);
+        const lower = node('lower', map_type, 400, 300);
+        const edges = [make_edge('from', 'lower'), make_edge('from', 'upper')];
+        const ports = resolve_edge_ports(edges, [from, lower, upper]);
+
+        expect(ports.get('from->upper')?.from.y).toBeCloseTo(PIPELINE_NODE_HEIGHT / 3);
+        expect(ports.get('from->lower')?.from.y).toBeCloseTo((PIPELINE_NODE_HEIGHT * 2) / 3);
+    });
+
+    it('sorts fan-in slots by the vertical position of the sources', () => {
+        const upper = node('upper', map_type, 0, 0);
+        const lower = node('lower', map_type, 0, 300);
+        const to = node('to', join_type, 500, 100);
+        const edges = [make_edge('lower', 'to'), make_edge('upper', 'to')];
+        const ports = resolve_edge_ports(edges, [lower, upper, to]);
+
+        expect(ports.get('upper->to')?.to.y).toBeCloseTo(100 + PIPELINE_NODE_HEIGHT / 3);
+        expect(ports.get('lower->to')?.to.y).toBeCloseTo(100 + (PIPELINE_NODE_HEIGHT * 2) / 3);
+    });
+
+    it('breaks ties by x position and then edge id', () => {
+        const from = node('from', split_type, 0, 0);
+        const first = node('first', map_type, 400, 0);
+        const second = node('second', map_type, 500, 0);
+        const ports = resolve_edge_ports(
+            [make_edge('from', 'second'), make_edge('from', 'first')],
+            [from, second, first],
+        );
+
+        expect(ports.get('from->first')?.from.y).toBeCloseTo(PIPELINE_NODE_HEIGHT / 3);
+        expect(ports.get('from->second')?.from.y).toBeCloseTo((PIPELINE_NODE_HEIGHT * 2) / 3);
+    });
+
+    it('skips links whose endpoints are not on the canvas', () => {
+        const from = node('from', map_type, 0, 0);
+        const ports = resolve_edge_ports([make_edge('from', 'missing')], [from]);
+
+        expect(ports.has('from->missing')).toBe(false);
+    });
+});
+
+describe('validate_connection', () => {
+    const start = node('start', source_type, 0, 0);
+    const middle = node('middle', map_type, 300, 0);
+    const end = node('end', sink_type, 600, 0);
+
+    it('accepts a compatible link', () => {
+        expect(validate_connection([start, middle], [], 'start', 'middle')).toEqual({
+            ok: true,
+            reason: '',
+        });
+    });
+
+    it('requires both objects', () => {
+        expect(validate_connection([start], [], 'start', 'missing')).toEqual({
+            ok: false,
+            reason: 'Both objects must exist on the canvas.',
+        });
+    });
+
+    it('rejects self links', () => {
+        expect(validate_connection([middle], [], 'middle', 'middle')).toEqual({
+            ok: false,
+            reason: 'An object cannot link to itself.',
+        });
+    });
+
+    it('rejects objects without the required socket', () => {
+        expect(validate_connection([start, end], [], 'end', 'start')).toEqual({
+            ok: false,
+            reason: 'end has no output port.',
+        });
+        expect(validate_connection([start, middle], [], 'middle', 'start')).toEqual({
+            ok: false,
+            reason: 'start has no input port.',
+        });
+    });
+
+    it('rejects duplicate links', () => {
+        const edges = [make_edge('start', 'middle')];
+
+        expect(validate_connection([start, middle], edges, 'start', 'middle')).toEqual({
+            ok: false,
+            reason: 'These objects are already linked.',
+        });
+    });
+
+    it('rejects links beyond the output capacity', () => {
+        const other = node('other', map_type, 300, 300);
+        const edges = [make_edge('start', 'middle'), make_edge('start', 'other')];
+
+        expect(validate_connection([start, middle, other], edges, 'start', 'middle')).toEqual({
+            ok: false,
+            reason: 'These objects are already linked.',
+        });
+
+        const third = node('third', map_type, 300, 600);
+        expect(validate_connection([start, middle, other, third], edges, 'start', 'third')).toEqual(
+            {
+                ok: false,
+                reason: 'start already uses all 1 output slot.',
+            },
+        );
+    });
+
+    it('rejects links beyond the input capacity', () => {
+        const a = node('a', map_type, 0, 0);
+        const b = node('b', map_type, 0, 300);
+        const target = node('target', join_type, 600, 0);
+        const edges = [make_edge('a', 'target'), make_edge('b', 'target')];
+
+        expect(validate_connection([a, b, target], edges, 'start', 'target')).toEqual({
+            ok: false,
+            reason: 'Both objects must exist on the canvas.',
+        });
+
+        const c = node('c', map_type, 0, 600);
+        expect(validate_connection([a, b, c, target], edges, 'c', 'target')).toEqual({
+            ok: false,
+            reason: 'target already uses all 2 input slots.',
+        });
+    });
+
+    it('rejects links that already connect indirectly', () => {
+        const hub = node('hub', split_type, 0, 0);
+        const bridge = node('bridge', map_type, 300, 0);
+        const target = node('target', join_type, 600, 0);
+        const edges = [make_edge('hub', 'bridge'), make_edge('bridge', 'target')];
+
+        expect(validate_connection([hub, bridge, target], edges, 'hub', 'target')).toEqual({
+            ok: false,
+            reason: 'These objects are already connected through the graph.',
+        });
+    });
+
+    it('rejects links that would create a cycle', () => {
+        const first = node('first', map_type, 0, 0);
+        const second = node('second', map_type, 300, 0);
+        const edges = [make_edge('first', 'second')];
+
+        expect(validate_connection([first, second], edges, 'second', 'first')).toEqual({
+            ok: false,
+            reason: 'That link would create a cycle.',
+        });
+    });
+});
+
+describe('path_exists and deduplication', () => {
+    const edges = [make_edge('a', 'b'), make_edge('b', 'c')];
+
+    it('finds direct and transitive paths', () => {
+        expect(path_exists(edges, 'a', 'b')).toBe(true);
+        expect(path_exists(edges, 'a', 'c')).toBe(true);
+        expect(path_exists(edges, 'b', 'a')).toBe(false);
+        expect(path_exists(edges, 'c', 'd')).toBe(false);
+    });
+
+    it('treats a node as reachable from itself', () => {
+        expect(path_exists([], 'a', 'a')).toBe(true);
+    });
+
+    it('keeps the first edge for each id', () => {
+        const duplicate = { ...make_edge('a', 'b'), id: 'a->b' };
+        const other = { ...make_edge('a', 'b'), id: 'other' };
+        const result = deduplicate_edges([duplicate, other, duplicate]);
+
+        expect(result).toEqual([duplicate, other]);
+    });
+});
+
+describe('auto_connect', () => {
+    it('inserts a new object between its nearest neighbours', () => {
+        const start = node('start', source_type, 0, 0);
+        const end = node('end', sink_type, 600, 0);
+        const middle = node('middle', map_type, 300, 0);
+        const edges = [make_edge('start', 'end')];
+
+        const result = auto_connect([start, end, middle], edges, 'middle');
+
+        expect(result.map((edge) => edge.id)).toEqual(['start->middle', 'middle->end']);
+    });
+
+    it('picks the nearest upstream object', () => {
+        const upper = node('upper', source_type, 0, 0);
+        const lower = node('lower', source_type, 0, 200);
+        const middle = node('middle', map_type, 300, 200);
+
+        const result = auto_connect([upper, lower, middle], [], 'middle');
+
+        expect(result.map((edge) => edge.id)).toEqual(['lower->middle']);
+    });
+
+    it('does not link beyond the snap radius', () => {
+        const start = node('start', source_type, 0, 0);
+        const far = node('far', map_type, 2000, 0);
+
+        expect(auto_connect([start, far], [], 'far')).toEqual([]);
+    });
+
+    it('lets a source connect only downstream and a sink only upstream', () => {
+        const start = node('start', source_type, 0, 0);
+        const middle = node('middle', map_type, 300, 0);
+        const end = node('end', sink_type, 600, 0);
+
+        const with_sink = auto_connect([start, middle, end], [], 'end');
+        expect(with_sink.map((edge) => edge.id)).toEqual(['middle->end']);
+
+        expect(auto_connect([start, middle], [], 'start').map((edge) => edge.id)).toEqual([
+            'start->middle',
+        ]);
+
+        const close_end = node('close_end', sink_type, 400, 0);
+        expect(auto_connect([start, close_end], [], 'start').map((edge) => edge.id)).toEqual([
+            'start->close_end',
+        ]);
+    });
+
+    it('respects exhausted output capacity', () => {
+        const split = node(
+            'split',
+            make_type({
+                type: 'wide',
+                inputs: { min: 1, max: 1 },
+                outputs: { min: 0, max: 2 },
+            }),
+            0,
+            0,
+        );
+        const first = node('first', map_type, 600, 1000);
+        const second = node('second', map_type, 600, 1200);
+        const added = node('added', map_type, 300, 0);
+        const edges = [make_edge('split', 'first'), make_edge('split', 'second')];
+
+        expect(auto_connect([split, first, second, added], edges, 'added')).toEqual(edges);
+    });
+
+    it('respects exhausted input capacity', () => {
+        const upper = node('upper', source_type, 0, -100);
+        const lower = node('lower', source_type, 0, 100);
+        const free = node('free', source_type, 0, 0);
+        const join = node('join', join_type, 600, 0);
+        const added = node('added', map_type, 300, 0);
+        const edges = [make_edge('upper', 'join'), make_edge('lower', 'join')];
+
+        const result = auto_connect([upper, lower, free, join, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual([
+            'upper->join',
+            'lower->join',
+            'free->added',
+        ]);
+    });
+
+    it('leaves built-in nodes untouched', () => {
+        const start = node('start', source_type, 0, 0);
+        const builtin = make_node('builtin', make_type({ builtin: true }), { x: 300, y: 0 });
+
+        expect(auto_connect([start, builtin], [], 'builtin')).toEqual([]);
+    });
+
+    it('returns the original edge list when the node is unknown', () => {
+        const edges = [make_edge('a', 'b')];
+
+        expect(auto_connect([], edges, 'missing')).toBe(edges);
+    });
+
+    it('does not duplicate an existing edge to the new node', () => {
+        const start = node('start', source_type, 0, 0);
+        const middle = node('middle', map_type, 300, 0);
+        const edges = [make_edge('start', 'middle')];
+
+        expect(auto_connect([start, middle], edges, 'middle')).toEqual(edges);
+    });
+});
+
+describe('remove_node_and_reconnect', () => {
+    it('bridges incoming and outgoing links', () => {
+        const edges = [make_edge('a', 'b'), make_edge('b', 'c')];
+
+        expect(remove_node_and_reconnect(edges, 'b')).toEqual([make_edge('a', 'c')]);
+    });
+
+    it('keeps unrelated links and removes all incident links', () => {
+        const edges = [
+            make_edge('a', 'b'),
+            make_edge('b', 'c'),
+            make_edge('c', 'd'),
+            make_edge('x', 'y'),
+        ];
+
+        expect(remove_node_and_reconnect(edges, 'b')).toEqual([
+            make_edge('c', 'd'),
+            make_edge('x', 'y'),
+            make_edge('a', 'c'),
+        ]);
+    });
+
+    it('does not duplicate an existing bridge', () => {
+        const edges = [make_edge('a', 'b'), make_edge('b', 'c'), make_edge('a', 'c')];
+
+        expect(remove_node_and_reconnect(edges, 'b')).toEqual([make_edge('a', 'c')]);
+    });
+
+    it('returns the same edges when the node has no links', () => {
+        const edges = [make_edge('a', 'b')];
+
+        expect(remove_node_and_reconnect(edges, 'isolated')).toEqual(edges);
+    });
+});
+
+describe('make_room_for_node', () => {
+    it('pushes a right neighbour away from the anchor', () => {
+        const anchor = node('anchor', map_type, 100, 0);
+        const neighbour = node('neighbour', map_type, 150, 0);
+        const result = make_room_for_node([anchor, neighbour], 'anchor');
+
+        expect(result[1].position.x).toBe(100 + PIPELINE_NODE_WIDTH + 56);
+    });
+
+    it('pushes a left neighbour away from the anchor', () => {
+        const neighbour = node('neighbour', map_type, 0, 0);
+        const anchor = node('anchor', map_type, 200, 0);
+        const result = make_room_for_node([neighbour, anchor], 'anchor');
+
+        expect(result[0].position.x).toBe(200 - 56 - PIPELINE_NODE_WIDTH);
+    });
+
+    it('cascades pushes through a crowded row', () => {
+        const anchor = node('anchor', map_type, 100, 0);
+        const first = node('first', map_type, 150, 0);
+        const second = node('second', map_type, 450, 0);
+        const result = make_room_for_node([anchor, first, second], 'anchor');
+
+        expect(result[1].position.x).toBe(100 + PIPELINE_NODE_WIDTH + 56);
+        expect(result[2].position.x).toBe(100 + PIPELINE_NODE_WIDTH * 2 + 56 * 2);
+    });
+
+    it('leaves vertically separated objects alone', () => {
+        const anchor = node('anchor', map_type, 100, 0);
+        const above = node('above', map_type, 100, 400);
+        const result = make_room_for_node([anchor, above], 'anchor');
+
+        expect(result[1]).toBe(above);
+    });
+
+    it('returns the original list for an unknown anchor', () => {
+        const nodes = [node('a'), node('b')];
+
+        expect(make_room_for_node(nodes, 'missing')).toBe(nodes);
+    });
+});
+
+describe('topological_order', () => {
+    it('orders dependencies before dependants', () => {
+        const a = node('a');
+        const b = node('b');
+        const c = node('c');
+        const ordered = topological_order([c, b, a], [make_edge('a', 'b'), make_edge('b', 'c')]);
+        const index = (id: string) => ordered.findIndex((current) => current.id === id);
+
+        expect(ordered).toHaveLength(3);
+        expect(index('a')).toBeLessThan(index('b'));
+        expect(index('b')).toBeLessThan(index('c'));
+    });
+
+    it('keeps isolated nodes in the result', () => {
+        const a = node('a');
+        const b = node('b');
+        const isolated = node('isolated');
+        const ordered = topological_order([isolated, a, b], [make_edge('a', 'b')]);
+
+        expect(ordered.map((current) => current.id).sort()).toEqual(['a', 'b', 'isolated']);
+    });
+
+    it('returns every node even when the graph contains a cycle', () => {
+        const a = node('a');
+        const b = node('b');
+        const c = node('c');
+        const ordered = topological_order([a, b, c], [make_edge('a', 'b'), make_edge('b', 'a')]);
+
+        expect(ordered).toHaveLength(3);
+        expect(ordered.map((current) => current.id).sort()).toEqual(['a', 'b', 'c']);
+    });
+});
+
+describe('edge geometry', () => {
+    it('draws a cubic curve by default', () => {
+        expect(edge_path({ x: 0, y: 0 }, { x: 200, y: 100 })).toBe(
+            'M 0 0 C 84 0, 116 100, 200 100',
+        );
+    });
+
+    it('draws a forward orthogonal link with one midpoint turn', () => {
+        expect(edge_path({ x: 0, y: 0 }, { x: 200, y: 100 }, 'orthogonal')).toBe(
+            'M 0 0 H 100 V 100 H 200',
+        );
+    });
+
+    it('draws a backward orthogonal link with entry and exit stubs', () => {
+        expect(edge_path({ x: 300, y: 0 }, { x: 200, y: 100 }, 'orthogonal')).toBe(
+            'M 300 0 H 328 V 50 H 172 V 100 H 200',
+        );
+    });
+
+    it('uses the detour for short forward gaps', () => {
+        expect(edge_path({ x: 0, y: 0 }, { x: 40, y: 100 }, 'orthogonal')).toBe(
+            'M 0 0 H 28 V 50 H 12 V 100 H 40',
+        );
+    });
+
+    it('keeps orthogonal links straight when both ends share a row', () => {
+        expect(edge_path({ x: 0, y: 50 }, { x: 200, y: 50 }, 'orthogonal')).toBe(
+            'M 0 50 H 100 V 50 H 200',
+        );
+    });
+
+    it('anchors the midpoint on the curve or the orthogonal turn', () => {
+        expect(edge_midpoint({ x: 0, y: 0 }, { x: 200, y: 100 })).toEqual({
+            x: 100,
+            y: 50,
+        });
+        expect(edge_midpoint({ x: 0, y: 0 }, { x: 200, y: 100 }, 'orthogonal')).toEqual({
+            x: 100,
+            y: 50,
+        });
+        expect(edge_midpoint({ x: 300, y: 0 }, { x: 200, y: 100 }, 'orthogonal')).toEqual({
+            x: 250,
+            y: 50,
+        });
+    });
+});
+
+describe('distance', () => {
+    it('measures Euclidean distance', () => {
+        expect(distance({ x: 0, y: 0 }, { x: 3, y: 4 })).toBe(5);
+        expect(distance({ x: 2, y: 2 }, { x: 2, y: 2 })).toBe(0);
+    });
+});

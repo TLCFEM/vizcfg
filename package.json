@@ -10,18 +10,23 @@
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "lint": "oxlint src",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "test:coverage": "vitest run --coverage"
     },
     "license": "MIT",
     "devDependencies": {
         "@solidjs/diagnostics": "^2.0.0",
         "@solidjs/vite-plugin": "^3.0.0",
+        "@vitest/coverage-v8": "5.1.2",
         "eslint-plugin-solid": "~0.20.0",
         "happy-dom": "^20.0.10",
         "oxlint": "~1.92.0",
         "prettier": "^3.7.4",
         "typescript": "^7.0.2",
-        "vite": "^8.3.8"
+        "vite": "^8.3.8",
+        "vitest": "5.1.2"
     },
     "dependencies": {
         "@ark-ui/solid": "^5.40.1",

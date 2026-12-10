@@ -7,7 +7,10 @@ const solid_store_compat_path = fileURLToPath(
     new URL('./src/compat/solid-store.ts', import.meta.url),
 );
 
-const compat_importers = /node_modules[\\/](?:@ark-ui|@zag-js|@solid-primitives)[\\/]/;
+// pnpm keeps packages under `node_modules/.pnpm/<pkg>/node_modules/<pkg>`,
+// while Vite's test runner may resolve the real path instead of the symlink.
+const compat_importers =
+    /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:@ark-ui|@zag-js|@solid-primitives)[\\/]/;
 
 /**
  * Ark UI 5 is compiled against Solid 1.x. Redirect only its imports to the

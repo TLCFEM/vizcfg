@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { flush } from 'solid-js';
+import {
+    GRID_SIZE,
+    create_canvas_settings,
+    snap_center,
+    snap_position,
+    snap_value,
+} from './settings';
+import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './graph';
+
+describe('canvas settings', () => {
+    it('defaults to curved links without grid snapping', () => {
+        const settings = create_canvas_settings();
+
+        expect(settings.snap_to_grid()).toBe(false);
+        expect(settings.orthogonal_links()).toBe(false);
+    });
+
+    it('stores the snap toggle reactively', () => {
+        const settings = create_canvas_settings();
+
+        settings.set_snap_to_grid(true);
+        flush();
+        expect(settings.snap_to_grid()).toBe(true);
+
+        settings.set_snap_to_grid(false);
+        flush();
+        expect(settings.snap_to_grid()).toBe(false);
+    });
+
+    it('stores the link-routing toggle reactively', () => {
+        const settings = create_canvas_settings();
+
+        settings.set_orthogonal_links(true);
+        flush();
+        expect(settings.orthogonal_links()).toBe(true);
+
+        settings.set_orthogonal_links(false);
+        flush();
+        expect(settings.orthogonal_links()).toBe(false);
+    });
+
+    it('keeps the toggles independent of each other', () => {
+        const settings = create_canvas_settings();
+
+        settings.set_snap_to_grid(true);
+        flush();
+        expect(settings.orthogonal_links()).toBe(false);
+
+        settings.set_orthogonal_links(true);
+        settings.set_snap_to_grid(false);
+        flush();
+
+        expect(settings.snap_to_grid()).toBe(false);
+        expect(settings.orthogonal_links()).toBe(true);
+    });
+
+    it('gives every settings instance its own state', () => {
+        const first = create_canvas_settings();
+        const second = create_canvas_settings();
+
+        first.set_snap_to_grid(true);
+        flush();
+
+        expect(first.snap_to_grid()).toBe(true);
+        expect(second.snap_to_grid()).toBe(false);
+    });
+});
+
+describe('snap_value', () => {
+    it('rounds to the nearest grid line', () => {
+        expect(snap_value(0)).toBe(0);
+        expect(snap_value(GRID_SIZE)).toBe(GRID_SIZE);
+        expect(snap_value(GRID_SIZE / 2 - 1)).toBe(0);
+        expect(snap_value(GRID_SIZE / 2)).toBe(GRID_SIZE);
+        expect(snap_value(GRID_SIZE * 3.49)).toBe(GRID_SIZE * 3);
+        expect(snap_value(GRID_SIZE * 3.51)).toBe(GRID_SIZE * 4);
+    });
+
+    it('rounds negative coordinates symmetrically', () => {
+        expect(snap_value(-1)).toBe(0);
+        expect(snap_value(-GRID_SIZE)).toBe(-GRID_SIZE);
+        expect(snap_value(-GRID_SIZE / 2 - 1)).toBe(-GRID_SIZE);
+        expect(snap_value(-GRID_SIZE * 2.6)).toBe(-GRID_SIZE * 3);
+    });
+
+    it('uses the same step as the canvas grid', () => {
+        expect(GRID_SIZE).toBe(24);
+    });
+});
+
+describe('snap_position', () => {
+    it('returns the original object when snapping is disabled', () => {
+        const position = { x: 13, y: -7 };
+
+        expect(snap_position(position, false)).toBe(position);
+    });
+
+    it('snaps both axes when snapping is enabled', () => {
+        expect(snap_position({ x: 13, y: -7 }, true)).toEqual({ x: 24, y: 0 });
+        expect(snap_position({ x: -13, y: 37 }, true)).toEqual({ x: -24, y: 48 });
+    });
+
+    it('produces coordinates that are exact multiples of the grid', () => {
+        const snapped = snap_position({ x: 101.5, y: 234.25 }, true);
+
+        expect(snapped.x % GRID_SIZE).toBe(0);
+        expect(snapped.y % GRID_SIZE).toBe(0);
+    });
+});
+
+describe('snap_center', () => {
+    it('returns the original object when snapping is disabled', () => {
+        const center = { x: 13, y: -7 };
+
+        expect(snap_center(center, false)).toBe(center);
+    });
+
+    it('snaps the resulting top-left corner rather than the centre', () => {
+        const center = {
+            x: PIPELINE_NODE_WIDTH / 2 + GRID_SIZE * 2 + 5,
+            y: PIPELINE_NODE_HEIGHT / 2 + GRID_SIZE * 3 - 5,
+        };
+        const snapped = snap_center(center, true);
+
+        expect(snapped.x - PIPELINE_NODE_WIDTH / 2).toBe(GRID_SIZE * 2);
+        expect(snapped.y - PIPELINE_NODE_HEIGHT / 2).toBe(GRID_SIZE * 3);
+    });
+
+    it('round-trips through the centre conversion used by add_node', () => {
+        const center = { x: 500, y: 300 };
+        const snapped = snap_center(center, true);
+        const top_left = {
+            x: Math.round(snapped.x - PIPELINE_NODE_WIDTH / 2),
+            y: Math.round(snapped.y - PIPELINE_NODE_HEIGHT / 2),
+        };
+
+        expect(top_left.x % GRID_SIZE).toBe(0);
+        expect(top_left.y % GRID_SIZE).toBe(0);
+    });
+});

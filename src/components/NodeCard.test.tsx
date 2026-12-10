@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flush } from 'solid-js';
+import { render } from '@solidjs/web';
+import NodeCard from './NodeCard';
+import type { PipelineNode } from '../domain/node';
+import { make_node, make_type } from '../test/factories';
+
+const disposers: Array<() => void> = [];
+
+const transform_type = make_type({
+    type: 'map',
+    name: 'Map',
+    description: 'Maps fields.',
+    required: [{ name: 'expression', type: 'text' }],
+    inputs: { min: 1, max: 2 },
+    outputs: { min: 1, max: 2 },
+});
+
+const builtin_type = make_type({
+    type: 'builtin.source',
+    name: 'Source',
+    description: 'Entry point.',
+    builtin: true,
+    inputs: { min: 0, max: 0 },
+    outputs: { min: 0, max: 1 },
+});
+
+interface Options {
+    node?: PipelineNode;
+    input_links?: number;
+    output_links?: number;
+    issues?: Array<{ key: string; message: string }>;
+    selected?: boolean;
+    drag_enabled?: boolean;
+    link_source?: boolean;
+    can_delete?: boolean;
+}
+
+function mount(options: Options = {}) {
+    const node = options.node ?? make_node('node', transform_type, { x: 10, y: 20 });
+    const on_select = vi.fn();
+    const on_move = vi.fn();
+    const on_delete = vi.fn();
+    const container = document.createElement('div');
+    document.body.append(container);
+
+    disposers.push(
+        render(
+            () => (
+                <NodeCard
+                    node={() => node}
+                    input_links={options.input_links ?? 0}
+                    output_links={options.output_links ?? 0}
+                    issues={options.issues ?? []}
+                    selected={options.selected ?? false}
+                    drag_enabled={options.drag_enabled ?? true}
+                    link_source={options.link_source ?? false}
+                    can_delete={options.can_delete ?? true}
+                    to_content_point={(x, y) => ({ x, y })}
+                    on_select={on_select}
+                    on_move={on_move}
+                    on_delete={on_delete}
+                />
+            ),
+            container,
+        ),
+    );
+    flush();
+
+    return {
+        container,
+        card: container.querySelector<HTMLElement>('.node-card')!,
+        on_select,
+        on_move,
+        on_delete,
+        node,
+    };
+}
+
+afterEach(() => {
+    for (const dispose of disposers.splice(0)) {
+        dispose();
+    }
+    document.body.innerHTML = '';
+});
+
+describe('NodeCard', () => {
+    it('shows the label, type, summary and position', () => {
+        const { card, container } = mount({
+            node: make_node('node', transform_type, { x: 42, y: 84 }, { expression: 'item.id' }),
+        });
+
+        expect(card.style.left).toBe('42px');
+        expect(card.style.top).toBe('84px');
+        expect(container.querySelector('.node-card__label')?.textContent).toBe('node');
+        expect(container.querySelector('.node-card__type')?.textContent).toBe('Map');
+        expect(container.querySelector('.node-card__summary')?.textContent).toBe(
+            'expression: item.id',
+        );
+    });
+
+    it('uses a placeholder when there are no properties', () => {
+        const { container } = mount({
+            node: make_node('node', make_type({ required: [], optional: [] })),
+        });
+
+        expect(container.querySelector('.node-card__summary')?.textContent).toBe('No properties');
+    });
+
+    it('draws capacity slots and marks linked slots as used', () => {
+        const { card } = mount({ input_links: 1, output_links: 2 });
+        const inputs = card.querySelectorAll('.port--input');
+        const outputs = card.querySelectorAll('.port--output');
+
+        expect(inputs).toHaveLength(2);
+        expect(outputs).toHaveLength(2);
+        expect(inputs[0].classList.contains('port--empty')).toBe(false);
+        expect(inputs[1].classList.contains('port--empty')).toBe(true);
+        expect([...outputs].every((port) => !port.classList.contains('port--empty'))).toBe(true);
+    });
+
+    it('marks selected and link-source states', () => {
+        const { card } = mount({ selected: true, link_source: true });
+
+        expect(card.classList.contains('is-selected')).toBe(true);
+        expect(card.classList.contains('is-link-source')).toBe(true);
+    });
+
+    it('summarizes issues and marks the card invalid', () => {
+        const issues = [
+            { key: 'expression', message: 'Expression is required.' },
+            { key: 'inputs', message: 'Needs an input.' },
+        ];
+        const { card, container } = mount({ issues });
+
+        expect(card.classList.contains('is-invalid')).toBe(true);
+        expect(container.querySelector('.node-card__warning')?.textContent).toBe('2 issues');
+    });
+
+    it('uses the singular for one issue', () => {
+        const { container } = mount({
+            issues: [{ key: 'expression', message: 'Expression is required.' }],
+        });
+
+        expect(container.querySelector('.node-card__warning')?.textContent).toBe('1 issue');
+    });
+
+    it('selects the object when clicked', () => {
+        const { card, on_select } = mount();
+
+        card.click();
+        flush();
+
+        expect(on_select).toHaveBeenCalledWith('node');
+    });
+
+    it('deletes the object without selecting it', () => {
+        const { container, on_select, on_delete } = mount();
+        const delete_button = container.querySelector<HTMLButtonElement>('.node-card__delete')!;
+
+        delete_button.click();
+        flush();
+
+        expect(on_delete).toHaveBeenCalledWith('node');
+        expect(on_select).not.toHaveBeenCalled();
+    });
+
+    it('hides the delete button when deletion is unavailable', () => {
+        const { container } = mount({ can_delete: false });
+
+        expect(container.querySelector('.node-card__delete')).toBeNull();
+    });
+
+    it('renders built-in endpoints without a delete button', () => {
+        const { card, container } = mount({
+            node: make_node('builtin', builtin_type),
+        });
+
+        expect(card.classList.contains('node-card--endpoint')).toBe(true);
+        expect(container.querySelector('.node-card__delete')).toBeNull();
+    });
+
+    it('omits ports that the object type does not support', () => {
+        const { card } = mount({ node: make_node('builtin', builtin_type) });
+
+        expect(card.querySelectorAll('.port--input')).toHaveLength(0);
+        expect(card.querySelectorAll('.port--output')).toHaveLength(1);
+    });
+});

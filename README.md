@@ -48,7 +48,8 @@ Open the URL printed by Vite (default `http://localhost:3000`).
     - **Link** — click an object with an output port, then a compatible object
       with an input port.
     - **Unlink** — click a highlighted link in the canvas to remove it.
-- **Tidy up** — reflows every object into left-to-right columns by graph depth.
+- **Tidy up** — reflows each connected group using its links, with columns by
+  graph depth and crossing-minimizing order within each column.
 - **Export YAML** — opens a dialog with the generated configuration. The same
   data can be copied to the clipboard or downloaded as `pipeline.yaml`.
 
@@ -199,6 +200,19 @@ squeezed into the gap between existing objects.
 Link dots are ordered by the position of the object at the other end of the
 link. Higher targets leave from higher output dots and enter higher input dots,
 which keeps fan-in and fan-out links from crossing each other.
+
+### Tidy up
+
+Tidy up is link-aware rather than a plain grid:
+
+1. The graph is split into weakly connected groups. Each group is laid out on
+   its own, so unrelated pipelines do not interleave.
+2. Inside a group, objects are assigned left-to-right columns by link depth.
+3. The order inside every column is refined with alternating upstream and
+   downstream sweeps, using the positions of linked objects on both sides.
+   This keeps links short and reduces crossings.
+4. Objects with no links are placed in a separate grid instead of being forced
+   into the flow.
 
 ### Manual links
 

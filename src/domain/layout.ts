@@ -4,23 +4,94 @@ import { NODE_GAP, PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH, type Edge } from '
 const LAYOUT_MARGIN = 44;
 const COLUMN_GAP = NODE_GAP * 2;
 const ROW_GAP = NODE_GAP;
+const COMPONENT_GAP = NODE_GAP * 2;
+const ISOLATED_COLUMNS = 4;
+const CROSSING_SWEEPS = 4;
+
+interface Component {
+    nodes: PipelineNode[];
+    edges: Edge[];
+}
+
+interface ComponentLayout {
+    positions: Map<string, NodePosition>;
+    width: number;
+    height: number;
+}
 
 function column_height(count: number): number {
     return count * PIPELINE_NODE_HEIGHT + Math.max(0, count - 1) * ROW_GAP;
 }
 
-/**
- * Reflow every object into left-to-right columns based on graph depth. Objects
- * with no incoming links start the first column, and each link step moves one
- * column to the right. Columns are ordered by the vertical centre of their
- * upstream objects to reduce crossings, then centred vertically against the
- * tallest column.
- */
-export function tidy_layout(nodes: PipelineNode[], edges: Edge[]): PipelineNode[] {
-    if (nodes.length === 0) {
-        return nodes;
+function column_width(layer_count: number): number {
+    return layer_count * PIPELINE_NODE_WIDTH + Math.max(0, layer_count - 1) * COLUMN_GAP;
+}
+
+function median(values: number[]): number {
+    const sorted = [...values].sort((left, right) => left - right);
+    const middle = Math.floor(sorted.length / 2);
+
+    if (sorted.length % 2 === 1) {
+        return sorted[middle];
     }
 
+    return (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function connected_components(nodes: PipelineNode[], edges: Edge[]): Component[] {
+    const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
+    const neighbours = new Map<string, string[]>(nodes.map((node) => [node.id, []]));
+
+    for (const edge of edges) {
+        if (!nodes_by_id.has(edge.from) || !nodes_by_id.has(edge.to)) {
+            continue;
+        }
+
+        neighbours.get(edge.from)!.push(edge.to);
+        neighbours.get(edge.to)!.push(edge.from);
+    }
+
+    const visited = new Set<string>();
+    const components: Component[] = [];
+
+    for (const node of nodes) {
+        if (visited.has(node.id)) {
+            continue;
+        }
+
+        const ids: string[] = [];
+        const stack = [node.id];
+        visited.add(node.id);
+
+        while (stack.length > 0) {
+            const id = stack.pop()!;
+            ids.push(id);
+
+            for (const neighbour of neighbours.get(id) ?? []) {
+                if (!visited.has(neighbour)) {
+                    visited.add(neighbour);
+                    stack.push(neighbour);
+                }
+            }
+        }
+
+        const id_set = new Set(ids);
+        components.push({
+            nodes: ids.map((id) => nodes_by_id.get(id)!),
+            edges: edges.filter((edge) => id_set.has(edge.from) && id_set.has(edge.to)),
+        });
+    }
+
+    return components;
+}
+
+/**
+ * Lay out one weakly connected group as left-to-right columns by link depth.
+ * The order inside each column is refined with alternating upstream and
+ * downstream sweeps, so links to the rest of the graph are taken into account
+ * instead of relying on the object's old position alone.
+ */
+function layout_component(nodes: PipelineNode[], edges: Edge[]): ComponentLayout {
     const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
     const incoming = new Map<string, string[]>();
     const outgoing = new Map<string, string[]>();
@@ -61,8 +132,6 @@ export function tidy_layout(nodes: PipelineNode[], edges: Edge[]): PipelineNode[
         }
     }
 
-    // Cycles are rejected when links are created, but keep any stray node in
-    // the first column instead of dropping it from the layout.
     const ordered_nodes = [...nodes].sort(
         (left, right) =>
             left.position.y - right.position.y ||
@@ -70,18 +139,125 @@ export function tidy_layout(nodes: PipelineNode[], edges: Edge[]): PipelineNode[
             left.id.localeCompare(right.id),
     );
 
-    const grouped = new Map<number, string[]>();
+    const order = new Map<number, string[]>();
     for (const node of ordered_nodes) {
         const layer = visited.has(node.id) ? (layers.get(node.id) ?? 0) : 0;
-        const column = grouped.get(layer) ?? [];
+        const column = order.get(layer) ?? [];
         column.push(node.id);
-        grouped.set(layer, column);
+        order.set(layer, column);
     }
 
-    const layer_numbers = [...grouped.keys()].sort((left, right) => left - right);
+    const layer_numbers = [...order.keys()].sort((left, right) => left - right);
+
+    if (layer_numbers.length > 0) {
+        const row_index = new Map<string, number>();
+        const refresh_rows = (layer: number): void => {
+            (order.get(layer) ?? []).forEach((id, index) => row_index.set(id, index));
+        };
+
+        for (const layer of layer_numbers) {
+            refresh_rows(layer);
+        }
+
+        const sort_layer = (layer: number, neighbours: Map<string, string[]>): void => {
+            const ids = order.get(layer)!;
+
+            const key = (id: string): number => {
+                const positions = (neighbours.get(id) ?? [])
+                    .map((neighbour) => row_index.get(neighbour))
+                    .filter((position): position is number => position !== undefined);
+
+                if (positions.length === 0) {
+                    return row_index.get(id) ?? 0;
+                }
+
+                return median(positions);
+            };
+
+            ids.sort(
+                (left, right) =>
+                    key(left) - key(right) ||
+                    (row_index.get(left) ?? 0) - (row_index.get(right) ?? 0) ||
+                    left.localeCompare(right),
+            );
+            refresh_rows(layer);
+        };
+
+        for (let sweep = 0; sweep < CROSSING_SWEEPS; sweep += 1) {
+            for (const layer of layer_numbers) {
+                if (layer > 0) {
+                    sort_layer(layer, incoming);
+                }
+            }
+            for (const layer of [...layer_numbers].reverse()) {
+                if (layer < layer_numbers[layer_numbers.length - 1]) {
+                    sort_layer(layer, outgoing);
+                }
+            }
+        }
+    }
+
+    const positions = new Map<string, NodePosition>();
     const tallest_column = Math.max(
-        ...layer_numbers.map((layer) => column_height(grouped.get(layer)!.length)),
+        ...layer_numbers.map((layer) => column_height(order.get(layer)!.length)),
     );
+
+    for (const layer of layer_numbers) {
+        const ids = order.get(layer)!;
+        const height = column_height(ids.length);
+        const top = (tallest_column - height) / 2;
+
+        ids.forEach((id, index) => {
+            positions.set(id, {
+                x: layer * (PIPELINE_NODE_WIDTH + COLUMN_GAP),
+                y: top + index * (PIPELINE_NODE_HEIGHT + ROW_GAP),
+            });
+        });
+    }
+
+    const layer_count = layer_numbers.length > 0 ? layer_numbers[layer_numbers.length - 1] + 1 : 0;
+
+    return {
+        positions,
+        width: column_width(layer_count),
+        height: tallest_column,
+    };
+}
+
+function component_origin(component: Component): NodePosition {
+    return {
+        x: Math.min(...component.nodes.map((node) => node.position.x)),
+        y: Math.min(...component.nodes.map((node) => node.position.y)),
+    };
+}
+
+/**
+ * Reflow every object while preserving the link structure. Each weakly
+ * connected group keeps its own columns, groups are stacked in their previous
+ * reading order, and objects with no links are placed in a separate grid
+ * rather than being forced into the flow.
+ */
+export function tidy_layout(nodes: PipelineNode[], edges: Edge[]): PipelineNode[] {
+    if (nodes.length === 0) {
+        return nodes;
+    }
+
+    const components = connected_components(nodes, edges).sort((left, right) => {
+        const left_origin = component_origin(left);
+        const right_origin = component_origin(right);
+        return left_origin.y - right_origin.y || left_origin.x - right_origin.x;
+    });
+
+    const linked = components.filter((component) => component.edges.length > 0);
+    const isolated = components
+        .filter((component) => component.edges.length === 0)
+        .flatMap((component) => component.nodes)
+        .sort(
+            (left, right) =>
+                left.position.y - right.position.y ||
+                left.position.x - right.position.x ||
+                left.id.localeCompare(right.id),
+        );
 
     const min_x = Math.min(...nodes.map((node) => node.position.x));
     const min_y = Math.min(...nodes.map((node) => node.position.y));
@@ -91,47 +267,37 @@ export function tidy_layout(nodes: PipelineNode[], edges: Edge[]): PipelineNode[
     };
 
     const positions = new Map<string, NodePosition>();
+    let cursor_y = 0;
 
-    for (const layer of layer_numbers) {
-        const ids = grouped.get(layer)!;
+    for (const component of linked) {
+        const layout = layout_component(component.nodes, component.edges);
 
-        if (layer > 0) {
-            const barycenter = (id: string): number => {
-                const parents = incoming.get(id) ?? [];
-                const parent_positions = parents
-                    .map((parent_id) => positions.get(parent_id))
-                    .filter((position): position is NodePosition => position !== undefined);
+        for (const node of component.nodes) {
+            const position = layout.positions.get(node.id);
+            if (!position) {
+                continue;
+            }
 
-                if (parent_positions.length === 0) {
-                    return nodes_by_id.get(id)?.position.y ?? 0;
-                }
-
-                return (
-                    parent_positions.reduce((total, position) => total + position.y, 0) /
-                    parent_positions.length
-                );
-            };
-
-            ids.sort((left, right) => {
-                const difference = barycenter(left) - barycenter(right);
-                if (difference !== 0) {
-                    return difference;
-                }
-
-                return (
-                    (nodes_by_id.get(left)?.position.y ?? 0) -
-                        (nodes_by_id.get(right)?.position.y ?? 0) || left.localeCompare(right)
-                );
+            positions.set(node.id, {
+                x: origin.x + position.x,
+                y: origin.y + cursor_y + position.y,
             });
         }
 
-        const height = column_height(ids.length);
-        const top = origin.y + (tallest_column - height) / 2;
+        cursor_y += layout.height + COMPONENT_GAP;
+    }
 
-        ids.forEach((id, index) => {
-            positions.set(id, {
-                x: origin.x + layer * (PIPELINE_NODE_WIDTH + COLUMN_GAP),
-                y: top + index * (PIPELINE_NODE_HEIGHT + ROW_GAP),
+    if (isolated.length > 0) {
+        const columns = Math.min(ISOLATED_COLUMNS, isolated.length);
+        const top = linked.length > 0 ? cursor_y : 0;
+
+        isolated.forEach((node, index) => {
+            const column = index % columns;
+            const row = Math.floor(index / columns);
+
+            positions.set(node.id, {
+                x: origin.x + column * (PIPELINE_NODE_WIDTH + COLUMN_GAP),
+                y: origin.y + top + row * (PIPELINE_NODE_HEIGHT + ROW_GAP),
             });
         });
     }

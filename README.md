@@ -25,15 +25,18 @@ pnpm dev
 
 Open the URL printed by Vite (default `http://localhost:3000`).
 
-| Script              | Purpose                                  |
-| ------------------- | ---------------------------------------- |
-| `pnpm dev`          | Start the Vite development server        |
-| `pnpm build`        | Build the static site into `dist/client` |
-| `pnpm preview`      | Preview the production build             |
-| `pnpm typecheck`    | Run `tsc --noEmit`                       |
-| `pnpm lint`         | Run Oxlint with the Solid 2 rule set     |
-| `pnpm format`       | Format the repository with Prettier      |
-| `pnpm format:check` | Verify formatting without writing files  |
+| Script               | Purpose                                  |
+| -------------------- | ---------------------------------------- |
+| `pnpm dev`           | Start the Vite development server        |
+| `pnpm build`         | Build the static site into `dist/client` |
+| `pnpm preview`       | Preview the production build             |
+| `pnpm typecheck`     | Run `tsc --noEmit`                       |
+| `pnpm lint`          | Run Oxlint with the Solid 2 rule set     |
+| `pnpm format`        | Format the repository with Prettier      |
+| `pnpm format:check`  | Verify formatting without writing files  |
+| `pnpm test`          | Run the Vitest suite once                |
+| `pnpm test:watch`    | Run Vitest in watch mode                 |
+| `pnpm test:coverage` | Collect V8 coverage for the test suite   |
 
 ## UI layout
 
@@ -56,6 +59,11 @@ Open the URL printed by Vite (default `http://localhost:3000`).
   graph depth and crossing-minimizing order within each column.
 - **Export YAML** — opens a dialog with the generated configuration. The same
   data can be copied to the clipboard or downloaded as `pipeline.yaml`.
+- **Settings** — a dialog with two workspace toggles:
+    - **Snap to grid** aligns dropped and dragged objects to the 24 px grid.
+    - **Horizontal / vertical links** routes links as right-angled segments
+      instead of curves. Both settings live for the session and do not change
+      the pipeline contents.
 
 The toolbar reports rejected operations (duplicate links, cycles, missing
 ports) inline. `Esc` returns to Arrange mode.
@@ -76,6 +84,7 @@ src/
 │   ├── NodeCard.tsx            draggable object card and ports
 │   ├── Palette.tsx             Ark UI tree of available object types
 │   ├── PropertyField.tsx       dynamic property controls
+│   ├── SettingsDialog.tsx      workspace toggles in an Ark UI dialog
 │   ├── ark-ui.ts               typed façade around Ark UI components
 │   └── drag-drop.ts            palette-to-canvas drag payload
 ├── domain/
@@ -85,7 +94,8 @@ src/
 │   ├── layout.ts               column reflow for the Tidy up action
 │   ├── node.ts                 immutable configured node instances
 │   ├── object-type.ts          schema types, validation, and loader
-│   └── pipeline.ts             reactive pipeline controller
+│   ├── pipeline.ts             reactive pipeline controller
+│   └── settings.ts             canvas grid and link-routing preferences
 └── schema/                     data-driven pipeline definitions
     └── default-schema.yaml     default object schema
 ```
@@ -148,7 +158,10 @@ flags objects whose link counts fall outside the declared range.
 Links always leave the right edge of an object and arrive on the left edge. Each
 link gets its own dot in a column along that edge. A link is stroked with a
 gradient that runs from the source object's colour at its output slot to the
-target object's colour at its input slot.
+target object's colour at its input slot. Links are cubic curves by default;
+the Settings dialog can switch them to orthogonal routing, where forward links
+turn at the horizontal midpoint and short or backward links detour through a
+stub on each side.
 
 `ObjectType` is a single dynamically constructed class. It validates the schema,
 derives the role from the slot ranges, exposes required and optional fields,
@@ -170,7 +183,7 @@ Validation is intentionally lightweight: required values, numeric ranges,
 valid JSON, select membership, and the declared slot range. Invalid objects do
 not disappear; they are surfaced on the card and in the inspector so the user
 can finish the configuration. Invalid objects get a red border and warning
-glow, and links attached to an invalid object are drawn as dashed red curves.
+glow, and links attached to an invalid object are drawn as dashed red lines.
 
 ### Reserved endpoint identifiers
 
@@ -216,6 +229,10 @@ makes room for it instead of letting the cards overlap. Neighbouring objects are
 pushed left or right until the minimum gap is restored, and those pushes cascade
 through the rest of the row. The new object keeps its drop position, so it is
 squeezed into the gap between existing objects.
+
+When Snap to grid is enabled, dropped objects and dragged positions round the
+card's top-left corner to the nearest 24 px grid line. The canvas dot grid uses
+the same step, so objects line up with the visible grid at any zoom level.
 
 Link dots are ordered by the position of the object at the other end of the
 link. Higher targets leave from higher output dots and enter higher input dots,
@@ -336,6 +353,24 @@ all derived from the schema.
 To add a new field control, extend `PropertyType` and the relevant branch in
 `PropertyField.tsx`. Roles are derived from slot ranges, so no role classes or
 graph-rule branches need to be edited.
+
+## Testing
+
+The suite runs on Vitest with `happy-dom`. `vitest.config.ts` applies the Solid
+2 JSX transform and the Ark UI compatibility plugin, so components are rendered
+in a browser-like environment while the domain tests run against the same
+reactive runtime as the app.
+
+- `src/domain/*.test.ts` covers object types and schema validation, node
+  immutability and serialization, graph rules and geometry, layout, controller
+  state, connection modes, settings, and config export.
+- `src/components/*.test.tsx` covers the settings dialog, object library,
+  draggable payloads, and node cards.
+- `src/test/factories.ts` builds types, nodes, and edges for tests; reusable
+  setup lives in `src/test/setup.ts`.
+
+Because Solid 2 batches updates per microtask, tests call `flush()` before
+asserting on signal-derived state.
 
 ## Solid 2 and Ark UI compatibility
 

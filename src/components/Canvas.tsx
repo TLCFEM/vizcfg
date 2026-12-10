@@ -1,13 +1,21 @@
 import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { PipelineController } from '../domain/pipeline';
 import type { ConnectionTool } from '../domain/connection-tool';
-import { edge_midpoint, edge_path, resolve_edge_ports, type Point } from '../domain/graph';
+import {
+    edge_midpoint,
+    edge_path,
+    resolve_edge_ports,
+    type LinkRouting,
+    type Point,
+} from '../domain/graph';
+import { GRID_SIZE, snap_center, snap_position, type CanvasSettings } from '../domain/settings';
 import NodeCard from './NodeCard';
 import { read_node_drag_data } from './drag-drop';
 
 interface CanvasProps {
     controller: PipelineController;
     tool: ConnectionTool;
+    settings: CanvasSettings;
 }
 
 const MIN_SCALE = 0.4;
@@ -55,6 +63,13 @@ export default function Canvas(props: CanvasProps) {
     );
 
     const node_color = (id: string): string => node_colors().get(id) ?? LINK_FALLBACK_COLOR;
+
+    const link_routing = (): LinkRouting =>
+        props.settings.orthogonal_links() ? 'orthogonal' : 'curved';
+
+    function move_node(id: string, position: Point): void {
+        props.controller.move_node(id, snap_position(position, props.settings.snap_to_grid()));
+    }
 
     const selected_link_ports = createMemo(() => {
         const link = props.tool.selected_link();
@@ -207,7 +222,13 @@ export default function Canvas(props: CanvasProps) {
 
         props.tool.cancel();
 
-        props.controller.add_node(type_id, to_content_point(event.clientX, event.clientY));
+        props.controller.add_node(
+            type_id,
+            snap_center(
+                to_content_point(event.clientX, event.clientY),
+                props.settings.snap_to_grid(),
+            ),
+        );
     }
 
     function handle_background_click(event: MouseEvent): void {
@@ -238,7 +259,7 @@ export default function Canvas(props: CanvasProps) {
                 },
             ]}
             style={{
-                'background-size': `${24 * scale()}px ${24 * scale()}px, 100% 100%`,
+                'background-size': `${GRID_SIZE * scale()}px ${GRID_SIZE * scale()}px, 100% 100%`,
                 'background-position': `${pan().x}px ${pan().y}px, center`,
             }}
             onDragOver={handle_drag_over}
@@ -325,7 +346,11 @@ export default function Canvas(props: CanvasProps) {
                                                 </marker>
                                                 <path
                                                     class="canvas-link__hit"
-                                                    d={edge_path(ports().from, ports().to)}
+                                                    d={edge_path(
+                                                        ports().from,
+                                                        ports().to,
+                                                        link_routing(),
+                                                    )}
                                                     onClick={() =>
                                                         props.tool.handle_edge_click(edge.id)
                                                     }
@@ -338,7 +363,11 @@ export default function Canvas(props: CanvasProps) {
                                                             'is-invalid': invalid(),
                                                         },
                                                     ]}
-                                                    d={edge_path(ports().from, ports().to)}
+                                                    d={edge_path(
+                                                        ports().from,
+                                                        ports().to,
+                                                        link_routing(),
+                                                    )}
                                                     stroke={`url(#${gradient_id()})`}
                                                     marker-end={`url(#${marker_id()})`}
                                                 />
@@ -359,8 +388,8 @@ export default function Canvas(props: CanvasProps) {
                             title="Delete link"
                             aria-label="Delete link"
                             style={{
-                                left: `${edge_midpoint(ports().from, ports().to).x}px`,
-                                top: `${edge_midpoint(ports().from, ports().to).y}px`,
+                                left: `${edge_midpoint(ports().from, ports().to, link_routing()).x}px`,
+                                top: `${edge_midpoint(ports().from, ports().to, link_routing()).y}px`,
                                 transform: `translate(-50%, -50%) scale(${1 / scale()})`,
                             }}
                             onPointerDown={(event) => event.stopPropagation()}
@@ -389,7 +418,7 @@ export default function Canvas(props: CanvasProps) {
                             link_source={props.tool.is_pending(node().id)}
                             can_delete={props.tool.mode() === 'select'}
                             on_select={props.tool.handle_node_click}
-                            on_move={props.controller.move_node}
+                            on_move={move_node}
                             on_delete={props.controller.delete_node}
                         />
                     )}

@@ -4,13 +4,16 @@ import ConnectionToolbar from './components/ConnectionToolbar';
 import ExportDialog from './components/ExportDialog';
 import Inspector from './components/Inspector';
 import Palette from './components/Palette';
+import SettingsDialog from './components/SettingsDialog';
 import { create_connection_tool } from './domain/connection-tool';
 import { create_pipeline_controller } from './domain/pipeline';
+import { create_canvas_settings } from './domain/settings';
 import './App.css';
 
 export default function App() {
     const controller = create_pipeline_controller();
     const connection_tool = create_connection_tool(controller);
+    const settings = create_canvas_settings();
 
     onSettled(() => {
         const handle_key_down = (event: KeyboardEvent) => {
@@ -55,6 +58,7 @@ export default function App() {
                 </div>
 
                 <div class="topbar__actions">
+                    <SettingsDialog settings={settings} />
                     <ExportDialog controller={controller} />
                     <button
                         type="button"
@@ -71,7 +75,7 @@ export default function App() {
             </header>
 
             <main class="workspace">
-                <Canvas controller={controller} tool={connection_tool} />
+                <Canvas controller={controller} tool={connection_tool} settings={settings} />
                 <Palette />
                 <Inspector controller={controller} />
                 <ConnectionToolbar tool={connection_tool} />

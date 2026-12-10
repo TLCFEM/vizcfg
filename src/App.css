@@ -1365,6 +1365,55 @@ button {
     line-height: 1.55;
 }
 
+.dialog-content--settings {
+    width: min(480px, 100%);
+}
+
+.settings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: rgba(5, 9, 18, 0.45);
+    cursor: pointer;
+}
+
+.settings-row:hover {
+    border-color: var(--border-strong);
+}
+
+.settings-row__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.settings-row__title {
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.settings-row__hint {
+    color: var(--text-muted);
+    font-size: 10.5px;
+    line-height: 1.5;
+}
+
+.settings-row__switch {
+    flex: none;
+    padding: 0;
+}
+
 .dialog-code {
     flex: 1;
     min-height: 260px;

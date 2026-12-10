@@ -387,12 +387,7 @@ export function auto_connect(
     const incoming_count = (id: string): number => edges.filter((edge) => edge.to === id).length;
 
     const upstream_candidates = nodes
-        .filter(
-            (node) =>
-                node.id !== new_node.id &&
-                node.accepts_output &&
-                outgoing_count(node.id) < node.object_type.max_outputs,
-        )
+        .filter((node) => node.id !== new_node.id && node.accepts_output)
         .map((node) => ({
             node,
             distance: distance(output_port(node), new_input),
@@ -407,42 +402,69 @@ export function auto_connect(
         }))
         .sort((left, right) => left.distance - right.distance);
 
-    // Sources only expose an output port, sinks only an input port, and
-    // intermediate objects expose both, so a source can never gain an incoming
-    // link and a sink can never gain an outgoing one.
-    const nearest_upstream = new_node.accepts_input
-        ? upstream_candidates.find((candidate) => candidate.distance <= snap_radius)?.node
-        : undefined;
-
     /**
      * Inserting between an upstream and downstream pair frees the direct link,
      * so that slot can count as available when the new object replaces it.
      */
-    const has_free_input = (node: PipelineNode): boolean => {
+    const has_free_input = (node: PipelineNode, upstream?: PipelineNode): boolean => {
         const replaces_direct_link = Boolean(
-            nearest_upstream &&
-            edges.some((edge) => edge.from === nearest_upstream.id && edge.to === node.id),
+            upstream && edges.some((edge) => edge.from === upstream.id && edge.to === node.id),
         );
         const effective_links = incoming_count(node.id) - (replaces_direct_link ? 1 : 0);
         return effective_links < node.object_type.max_inputs;
     };
 
-    const downstream = new_node.accepts_output
-        ? downstream_candidates.find((candidate) => {
-              if (candidate.distance > snap_radius) {
-                  return false;
-              }
-              if (nearest_upstream && candidate.node.id === nearest_upstream.id) {
-                  return false;
-              }
-              if (!has_free_input(candidate.node)) {
-                  return false;
-              }
-              return (
-                  !nearest_upstream || !path_exists(edges, candidate.node.id, nearest_upstream.id)
-              );
-          })?.node
-        : undefined;
+    const has_free_output = (node: PipelineNode, downstream?: PipelineNode): boolean => {
+        const replaces_direct_link = Boolean(
+            downstream && edges.some((edge) => edge.from === node.id && edge.to === downstream.id),
+        );
+        const effective_links = outgoing_count(node.id) - (replaces_direct_link ? 1 : 0);
+        return effective_links < node.object_type.max_outputs;
+    };
+
+    const find_downstream = (upstream?: PipelineNode): PipelineNode | undefined => {
+        if (!new_node.accepts_output) {
+            return undefined;
+        }
+
+        return downstream_candidates.find((candidate) => {
+            if (candidate.distance > snap_radius) {
+                return false;
+            }
+            if (upstream && candidate.node.id === upstream.id) {
+                return false;
+            }
+            if (!has_free_input(candidate.node, upstream)) {
+                return false;
+            }
+            return !upstream || !path_exists(edges, candidate.node.id, upstream.id);
+        })?.node;
+    };
+
+    // Sources only expose an output port, sinks only an input port, and
+    // intermediate objects expose both, so a source can never gain an incoming
+    // link and a sink can never gain an outgoing one.
+    let nearest_upstream: PipelineNode | undefined;
+    let downstream: PipelineNode | undefined;
+
+    if (new_node.accepts_input) {
+        for (const candidate of upstream_candidates) {
+            if (candidate.distance > snap_radius) {
+                break;
+            }
+
+            const candidate_downstream = find_downstream(candidate.node);
+            if (!has_free_output(candidate.node, candidate_downstream)) {
+                continue;
+            }
+
+            nearest_upstream = candidate.node;
+            downstream = candidate_downstream;
+            break;
+        }
+    } else {
+        downstream = find_downstream();
+    }
 
     const next_edges = [...edges];
 
@@ -543,6 +565,10 @@ export function deduplicate_edges(edges: Edge[]): Edge[] {
     });
 }
 
+export type LinkRouting = 'curved' | 'orthogonal';
+
+const ORTHOGONAL_STUB = 28;
+
 function edge_controls(from: Point, to: Point): { first: Point; second: Point } {
     const horizontal_offset = Math.max(54, Math.abs(to.x - from.x) * 0.42);
     const sign = to.x >= from.x ? 1 : -1;
@@ -553,14 +579,49 @@ function edge_controls(from: Point, to: Point): { first: Point; second: Point } 
     };
 }
 
-export function edge_path(from: Point, to: Point): string {
+/**
+ * Orthogonal links use right-angled segments. A forward link turns at the
+ * horizontal midpoint; a backward or very short link detours through a stub on
+ * each end so the line still leaves and enters on the correct edges.
+ */
+function orthogonal_path(from: Point, to: Point): string {
+    const mid_y = (from.y + to.y) / 2;
+
+    if (to.x - from.x < ORTHOGONAL_STUB * 2) {
+        return [
+            `M ${from.x} ${from.y}`,
+            `H ${from.x + ORTHOGONAL_STUB}`,
+            `V ${mid_y}`,
+            `H ${to.x - ORTHOGONAL_STUB}`,
+            `V ${to.y}`,
+            `H ${to.x}`,
+        ].join(' ');
+    }
+
+    const mid_x = (from.x + to.x) / 2;
+
+    return [`M ${from.x} ${from.y}`, `H ${mid_x}`, `V ${to.y}`, `H ${to.x}`].join(' ');
+}
+
+export function edge_path(from: Point, to: Point, routing: LinkRouting = 'curved'): string {
+    if (routing === 'orthogonal') {
+        return orthogonal_path(from, to);
+    }
+
     const { first, second } = edge_controls(from, to);
 
     return `M ${from.x} ${from.y} C ${first.x} ${first.y}, ${second.x} ${second.y}, ${to.x} ${to.y}`;
 }
 
-/** Point halfway along the same cubic curve used to draw the link. */
-export function edge_midpoint(from: Point, to: Point): Point {
+/** Point halfway along the link, used to anchor the delete button. */
+export function edge_midpoint(from: Point, to: Point, routing: LinkRouting = 'curved'): Point {
+    if (routing === 'orthogonal') {
+        return {
+            x: (from.x + to.x) / 2,
+            y: (from.y + to.y) / 2,
+        };
+    }
+
     const { first, second } = edge_controls(from, to);
 
     return {

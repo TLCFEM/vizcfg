@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, createUniqueId, onSettled } from 'solid-js';
 import type { PipelineController } from '../domain/pipeline';
 import type { ConnectionTool } from '../domain/connection-tool';
 import {
@@ -30,18 +30,6 @@ const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const PAN_THRESHOLD = 3;
 const LINK_FALLBACK_COLOR = '#53627d';
 const LINK_INVALID_COLOR = '#fb7185';
-
-function link_dom_id(prefix: string, edge_id: string): string {
-    return `${prefix}-${encodeURIComponent(edge_id)}`;
-}
-
-function link_gradient_id(edge_id: string): string {
-    return link_dom_id('link-gradient', edge_id);
-}
-
-function link_marker_id(edge_id: string): string {
-    return link_dom_id('link-arrow', edge_id);
-}
 
 interface PanState {
     pointer_id: number;
@@ -374,15 +362,18 @@ export default function Canvas(props: CanvasProps) {
                     ]}
                     aria-hidden="true"
                 >
-                    <For each={props.controller.edges()}>
+                    <For each={props.controller.edges()} keyed={(edge) => edge.id}>
                         {(edge) => {
-                            const gradient_id = () => link_gradient_id(edge.id);
-                            const marker_id = () => link_marker_id(edge.id);
-                            const selected = () => props.tool.selected_link()?.id === edge.id;
-                            const invalid = () => props.controller.invalid_edge_ids().has(edge.id);
+                            const current = () => edge();
+                            const dom_id = createUniqueId();
+                            const gradient_id = () => `link-gradient-${dom_id}`;
+                            const marker_id = () => `link-arrow-${dom_id}`;
+                            const selected = () => props.tool.selected_link()?.id === current().id;
+                            const invalid = () =>
+                                props.controller.invalid_edge_ids().has(current().id);
 
                             return (
-                                <Show when={edge_ports().get(edge.id)}>
+                                <Show when={edge_ports().get(current().id)}>
                                     {(ports) => {
                                         // A zero-length gradient axis would paint only one stop.
                                         const end = () => {
@@ -398,7 +389,7 @@ export default function Canvas(props: CanvasProps) {
                                         return (
                                             <g
                                                 onClick={() =>
-                                                    props.tool.handle_edge_click(edge.id)
+                                                    props.tool.handle_edge_click(current().id)
                                                 }
                                             >
                                                 <linearGradient
@@ -411,11 +402,11 @@ export default function Canvas(props: CanvasProps) {
                                                 >
                                                     <stop
                                                         offset="0%"
-                                                        stop-color={node_color(edge.from)}
+                                                        stop-color={node_color(current().from)}
                                                     />
                                                     <stop
                                                         offset="100%"
-                                                        stop-color={node_color(edge.to)}
+                                                        stop-color={node_color(current().to)}
                                                     />
                                                 </linearGradient>
                                                 <marker
@@ -431,7 +422,7 @@ export default function Canvas(props: CanvasProps) {
                                                         fill={
                                                             invalid()
                                                                 ? LINK_INVALID_COLOR
-                                                                : node_color(edge.to)
+                                                                : node_color(current().to)
                                                         }
                                                     />
                                                 </marker>

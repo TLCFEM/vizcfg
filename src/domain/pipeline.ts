@@ -102,8 +102,36 @@ export function create_pipeline_controller(
 ): PipelineController {
     const get_registry = typeof registry === 'function' ? registry : () => registry;
     const enforce_acyclic = options.enforce_acyclic ?? (() => true);
-    const [nodes, set_nodes] = createSignal<PipelineNode[]>([]);
-    const [edges, set_edges] = createSignal<Edge[]>([]);
+
+    // Nodes and links move together. Keeping them in one signal means rapid
+    // calls in the same batch (two drops, a drop plus a link, ...) always
+    // validate against the state the previous call produced instead of a stale
+    // pair of snapshots.
+    const [state, set_state] = createSignal<{ nodes: PipelineNode[]; edges: Edge[] }>({
+        nodes: [],
+        edges: [],
+    });
+    const nodes = (): PipelineNode[] => state().nodes;
+    const edges = (): Edge[] => state().edges;
+
+    const set_nodes = (
+        updater: (current_nodes: PipelineNode[], current_edges: Edge[]) => PipelineNode[],
+    ): void => {
+        set_state((current) => {
+            const next_nodes = updater(current.nodes, current.edges);
+            return next_nodes === current.nodes ? current : { ...current, nodes: next_nodes };
+        });
+    };
+
+    const set_edges = (
+        updater: (current_edges: Edge[], current_nodes: PipelineNode[]) => Edge[],
+    ): void => {
+        set_state((current) => {
+            const next_edges = updater(current.edges, current.nodes);
+            return next_edges === current.edges ? current : { ...current, edges: next_edges };
+        });
+    };
+
     const [selected_id, set_selected_id] = createSignal<string | null>(null);
     const [pipeline_name, set_pipeline_name] = createSignal('Untitled pipeline');
 
@@ -203,12 +231,6 @@ export function create_pipeline_controller(
         };
     });
 
-    function next_label(type_id: string): string {
-        const object_type = get_registry().require(type_id);
-        const count = nodes().filter((node) => node.object_type.id === type_id).length + 1;
-        return `${object_type.name} ${count}`;
-    }
-
     function select_node(id: string | null): void {
         set_selected_id(id);
     }
@@ -219,27 +241,37 @@ export function create_pipeline_controller(
             return undefined;
         }
 
-        const node = new PipelineNode(
-            `${object_type.id}-${random_id_suffix()}`,
-            object_type,
-            next_label(type_id),
-            { x: 0, y: 0 },
-            object_type.create_default_properties(),
-        );
+        let placed_node: PipelineNode | undefined;
+        set_state((current) => {
+            const count =
+                current.nodes.filter((node) => node.object_type.id === type_id).length + 1;
+            const node = new PipelineNode(
+                `${object_type.id}-${random_id_suffix()}`,
+                object_type,
+                `${object_type.name} ${count}`,
+                { x: 0, y: 0 },
+                object_type.create_default_properties(),
+            );
 
-        const placed_node = node.with_position({
-            x: Math.round(center.x - PIPELINE_NODE_WIDTH / 2),
-            y: Math.round(center.y - node.card_height / 2),
+            placed_node = node.with_position({
+                x: Math.round(center.x - PIPELINE_NODE_WIDTH / 2),
+                y: Math.round(center.y - node.card_height / 2),
+            });
+
+            const next_nodes = [...current.nodes, placed_node];
+            const next_edges = auto_connect(next_nodes, current.edges, placed_node.id, undefined, {
+                enforce_acyclic: enforce_acyclic(),
+            });
+
+            return {
+                nodes: make_room_for_node(next_nodes, placed_node.id),
+                edges: next_edges,
+            };
         });
 
-        const next_nodes = [...nodes(), placed_node];
-        const next_edges = auto_connect(next_nodes, edges(), placed_node.id, undefined, {
-            enforce_acyclic: enforce_acyclic(),
-        });
-
-        set_nodes(make_room_for_node(next_nodes, placed_node.id));
-        set_edges(next_edges);
-        set_selected_id(placed_node.id);
+        if (placed_node) {
+            set_selected_id(placed_node.id);
+        }
         return placed_node;
     }
 
@@ -267,37 +299,39 @@ export function create_pipeline_controller(
     }
 
     function delete_node(id: string): void {
-        const node = node_by_id(id);
-        if (!node || node.is_builtin) {
-            return;
-        }
+        let deleted = false;
+        set_state((current) => {
+            const node = current.nodes.find((candidate) => candidate.id === id);
+            if (!node || node.is_builtin) {
+                return current;
+            }
 
-        set_edges((current_edges) =>
-            remove_node_and_reconnect(nodes(), current_edges, id, {
-                enforce_acyclic: enforce_acyclic(),
-            }),
-        );
-        set_nodes((current_nodes) =>
-            current_nodes.filter((current_node) => current_node.id !== id),
-        );
-        if (selected_id() === id) {
+            deleted = true;
+            return {
+                nodes: current.nodes.filter((candidate) => candidate.id !== id),
+                edges: remove_node_and_reconnect(current.nodes, current.edges, id, {
+                    enforce_acyclic: enforce_acyclic(),
+                }),
+            };
+        });
+
+        if (deleted && selected_id() === id) {
             set_selected_id(null);
         }
     }
 
     function add_link(from_id: string, to_id: string): ConnectionValidation {
         const rules = { enforce_acyclic: enforce_acyclic() };
-        const validation = validate_connection(nodes(), edges(), from_id, to_id, rules);
-        if (!validation.ok) {
-            return validation;
-        }
 
-        // Re-check against the latest edge list inside the updater. Signals
-        // batch reads, so two rapid calls could otherwise both validate against
-        // the same snapshot and add a duplicate link or overflow a slot.
-        let applied: ConnectionValidation = validation;
-        set_edges((current_edges) => {
-            applied = validate_connection(nodes(), current_edges, from_id, to_id, rules);
+        // Validate and add inside the updater. Signals batch reads, so two
+        // rapid calls could otherwise both validate against the same snapshot
+        // and add a duplicate link or overflow a slot.
+        let applied: ConnectionValidation = {
+            ok: false,
+            reason: 'Both objects must exist on the canvas.',
+        };
+        set_edges((current_edges, current_nodes) => {
+            applied = validate_connection(current_nodes, current_edges, from_id, to_id, rules);
             if (!applied.ok) {
                 return current_edges;
             }
@@ -323,12 +357,14 @@ export function create_pipeline_controller(
     }
 
     function tidy_up(): void {
-        set_nodes((current_nodes) => tidy_layout(current_nodes, edges()));
+        set_state((current) => ({
+            ...current,
+            nodes: tidy_layout(current.nodes, current.edges),
+        }));
     }
 
     function reset(): void {
-        set_nodes([]);
-        set_edges([]);
+        set_state({ nodes: [], edges: [] });
         set_selected_id(null);
         set_pipeline_name('Untitled pipeline');
     }
@@ -345,41 +381,42 @@ export function create_pipeline_controller(
      */
     function apply_schema(registry_override?: ObjectTypeRegistry): SchemaUpdate {
         const active = registry_override ?? get_registry();
-        const next_nodes: PipelineNode[] = [];
         let updated = 0;
         let removed = 0;
+        let edges_removed = 0;
+        let next_ids = new Set<string>();
 
-        for (const node of nodes()) {
-            const object_type = active.get(node.object_type.id);
-            if (!object_type) {
-                removed += 1;
-                continue;
+        set_state((current) => {
+            const next_nodes: PipelineNode[] = [];
+
+            for (const node of current.nodes) {
+                const object_type = active.get(node.object_type.id);
+                if (!object_type) {
+                    removed += 1;
+                    continue;
+                }
+                if (object_type === node.object_type) {
+                    next_nodes.push(node);
+                    continue;
+                }
+                next_nodes.push(node.with_object_type(object_type));
+                updated += 1;
             }
-            if (object_type === node.object_type) {
-                next_nodes.push(node);
-                continue;
-            }
-            next_nodes.push(node.with_object_type(object_type));
-            updated += 1;
-        }
 
-        const next_ids = new Set(next_nodes.map((node) => node.id));
-        const current_edges = edges();
-        const next_edges = current_edges.filter(
-            (edge) => next_ids.has(edge.from) && next_ids.has(edge.to),
-        );
+            next_ids = new Set(next_nodes.map((node) => node.id));
+            const next_edges = current.edges.filter(
+                (edge) => next_ids.has(edge.from) && next_ids.has(edge.to),
+            );
+            edges_removed = current.edges.length - next_edges.length;
 
-        set_nodes(next_nodes);
-        set_edges(next_edges);
+            return { nodes: next_nodes, edges: next_edges };
+        });
+
         if (selected_id() && !next_ids.has(selected_id()!)) {
             set_selected_id(null);
         }
 
-        return {
-            updated,
-            removed,
-            edges_removed: current_edges.length - next_edges.length,
-        };
+        return { updated, removed, edges_removed };
     }
 
     return {

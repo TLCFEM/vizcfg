@@ -101,6 +101,29 @@ describe('pipeline controller state', () => {
         expect(second.label).toBe('Map Fields 2');
     });
 
+    it('keeps earlier drops when several are added in the same batch', () => {
+        const controller = create_controller();
+        const first = controller.add_node('map', { x: 100, y: 100 })!;
+        const second = controller.add_node('map', { x: 400, y: 100 })!;
+        flush();
+
+        expect(controller.nodes().map((node) => node.id)).toEqual([first.id, second.id]);
+        expect(controller.edges().map((edge) => edge.id)).toEqual([`${first.id}->${second.id}`]);
+        expect(first.label).toBe('Map Fields 1');
+        expect(second.label).toBe('Map Fields 2');
+    });
+
+    it('links nodes that were added in the same batch', () => {
+        const controller = create_controller();
+        const first = controller.add_node('map', { x: 100, y: 100 })!;
+        const second = controller.add_node('map', { x: 2000, y: 900 })!;
+
+        expect(controller.add_link(first.id, second.id)).toEqual({ ok: true, reason: '' });
+        flush();
+
+        expect(controller.edges().map((edge) => edge.id)).toEqual([`${first.id}->${second.id}`]);
+    });
+
     it('selects the most recently added node', () => {
         const controller = create_controller();
         const source = add(controller, 'http-source', 100, 100)!;

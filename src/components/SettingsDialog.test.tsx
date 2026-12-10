@@ -92,8 +92,9 @@ describe('SettingsDialog', () => {
         expect(dialog.textContent).toContain('Snap to grid');
         expect(dialog.textContent).toContain('Horizontal / vertical links');
         expect(dialog.textContent).toContain('Acyclic graph only');
+        expect(dialog.textContent).toContain('Animate data flow');
         expect(dialog.textContent).toContain('24px grid');
-        expect(switches()).toHaveLength(3);
+        expect(switches()).toHaveLength(4);
     });
 
     it('switches between system, light, and dark themes', async () => {
@@ -165,21 +166,36 @@ describe('SettingsDialog', () => {
         expect(switches()[2].checked).toBe(false);
     });
 
+    it('toggles data-flow animation without touching the other settings', async () => {
+        const { container, settings } = mount();
+        await open(container);
+        const [, , , animate] = switches();
+
+        toggle(animate, true);
+
+        expect(settings.animate_flow()).toBe(true);
+        expect(settings.snap_to_grid()).toBe(false);
+        expect(settings.orthogonal_links()).toBe(false);
+        expect(settings.acyclic_required()).toBe(true);
+        expect(switches()[3].checked).toBe(true);
+    });
+
     it('reflects settings that were already enabled', async () => {
         const settings = create_canvas_settings();
         settings.set_snap_to_grid(true);
         settings.set_orthogonal_links(true);
+        settings.set_animate_flow(true);
         flush();
 
         const { container } = mount(settings);
         await open(container);
 
-        expect(switches().map((input) => input.checked)).toEqual([true, true, true]);
+        expect(switches().map((input) => input.checked)).toEqual([true, true, true, true]);
 
         settings.set_acyclic_required(false);
         flush();
 
-        expect(switches().map((input) => input.checked)).toEqual([true, true, false]);
+        expect(switches().map((input) => input.checked)).toEqual([true, true, false, true]);
     });
 });
 

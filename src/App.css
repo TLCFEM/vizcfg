@@ -23,6 +23,7 @@
     --success: #6ee7b7;
     --success-bright: #86efac;
     --link: #53627d;
+    --link-flow: #e0f2fe;
     --topbar-bg: rgba(8, 12, 24, 0.82);
     --button-bg: rgba(30, 41, 59, 0.62);
     --button-hover: rgba(51, 65, 85, 0.7);
@@ -92,6 +93,7 @@
     --success: #15803d;
     --success-bright: #16a34a;
     --link: #94a3b8;
+    --link-flow: #0369a1;
     --topbar-bg: rgba(255, 255, 255, 0.82);
     --button-bg: rgba(255, 255, 255, 0.82);
     --button-hover: rgba(226, 232, 240, 0.9);
@@ -427,6 +429,41 @@ button {
     stroke-width: 2;
     filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.14));
     transition: stroke-width 120ms ease;
+}
+
+.canvas-link__flow {
+    fill: none;
+    stroke: var(--link-flow);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-dasharray: 3 21;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.canvas-links.is-flowing .canvas-link__flow {
+    opacity: 0.9;
+    animation: canvas-link-flow 1.4s linear infinite;
+}
+
+.canvas-links.is-flowing .canvas-link__flow.is-invalid {
+    stroke: var(--danger);
+}
+
+@keyframes canvas-link-flow {
+    from {
+        stroke-dashoffset: 0;
+    }
+
+    to {
+        stroke-dashoffset: -24;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .canvas-links.is-flowing .canvas-link__flow {
+        animation: none;
+    }
 }
 
 .canvas-link__hit {

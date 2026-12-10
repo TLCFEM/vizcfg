@@ -202,6 +202,8 @@ describe('ObjectType properties', () => {
         expect(object_type.coerce_value(count, 'not-a-number')).toBe('not-a-number');
         expect(object_type.coerce_value(pretty, 0)).toBe(false);
         expect(object_type.coerce_value(pretty, 1)).toBe(true);
+        expect(object_type.coerce_value(pretty, 'false')).toBe(false);
+        expect(object_type.coerce_value(pretty, 'true')).toBe(true);
     });
 
     it('passes strings through untouched', () => {
@@ -282,6 +284,15 @@ describe('ObjectType validation', () => {
             { key: 'meta', message: 'Enter valid JSON.' },
         ]);
         expect(object_type.validate({ meta: '[]' })).toEqual([]);
+    });
+
+    it('accepts JSON values that are already parsed', () => {
+        const object_type = create_object_type(
+            make_schema({ optional: [{ name: 'meta', type: 'json' }] }),
+        );
+
+        expect(object_type.validate({ meta: { ok: true } })).toEqual([]);
+        expect(object_type.validate({ meta: [1, 2, 3] })).toEqual([]);
     });
 
     it('rejects select values outside the declared options', () => {

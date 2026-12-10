@@ -3,6 +3,10 @@
     "version": "0.1.0",
     "description": "A visual generator for pipeline configuration files, built with Solid 2 and Ark UI.",
     "type": "module",
+    "packageManager": "pnpm@12.28.0",
+    "engines": {
+        "node": ">=22.12.0"
+    },
     "scripts": {
         "dev": "vite",
         "build": "vite build",
@@ -10,7 +14,9 @@
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "lint": "oxlint src",
+        "lint:fix": "oxlint --fix src",
         "typecheck": "tsc --noEmit",
+        "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
         "test": "vitest run",
         "test:watch": "vitest",
         "test:coverage": "vitest run --coverage"

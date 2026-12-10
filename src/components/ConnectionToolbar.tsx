@@ -5,7 +5,7 @@ interface ConnectionToolbarProps {
     tool: ConnectionTool;
 }
 
-const modes: Array<{ mode: ConnectionMode; label: string; icon: string }> = [
+const CONNECTION_MODES: ReadonlyArray<{ mode: ConnectionMode; label: string; icon: string }> = [
     { mode: 'select', label: 'Arrange', icon: '↕' },
     { mode: 'link', label: 'Link', icon: '↗' },
     { mode: 'unlink', label: 'Unlink', icon: '⊘' },
@@ -15,7 +15,7 @@ export default function ConnectionToolbar(props: ConnectionToolbarProps) {
     return (
         <div class="connection-toolbar floating-panel" role="toolbar" aria-label="Connection tools">
             <div class="connection-toolbar__modes">
-                <For each={modes}>
+                <For each={CONNECTION_MODES}>
                     {(item) => (
                         <button
                             type="button"

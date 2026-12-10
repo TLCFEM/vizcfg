@@ -7,6 +7,7 @@ import {
     type PipelineSchema,
 } from './object-type';
 import pal_example_source from '../examples/pal-schema.yaml?raw';
+import { pluralize } from './format';
 
 export interface SchemaInfo {
     name: string;
@@ -65,9 +66,7 @@ export function create_schema_controller(): SchemaController {
         source: string,
     ): SchemaLoadResult {
         const next_info = describe_schema(next_registry, schema, source);
-        const message = `Loaded ${next_info.object_count} object${
-            next_info.object_count === 1 ? '' : 's'
-        } from ${source}.`;
+        const message = `Loaded ${pluralize(next_info.object_count, 'object')} from ${source}.`;
 
         set_registry(next_registry);
         set_info(next_info);

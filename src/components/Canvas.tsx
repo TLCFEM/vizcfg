@@ -289,14 +289,13 @@ export default function Canvas(props: CanvasProps) {
     }
 
     function handle_background_click(event: MouseEvent): void {
-        if (!is_background_target(event.target)) {
-            return;
-        }
+        // A click always follows a pan gesture. Consume the flag on every click,
+        // even when the click landed on a card, so the next background click is
+        // not swallowed as well.
+        const followed_pan = suppress_click;
+        suppress_click = false;
 
-        // A click always follows a pan gesture; ignore it so panning does not
-        // clear the current selection.
-        if (suppress_click) {
-            suppress_click = false;
+        if (!is_background_target(event.target) || followed_pan) {
             return;
         }
 
@@ -340,6 +339,7 @@ export default function Canvas(props: CanvasProps) {
                         {
                             'is-unlinking': props.tool.mode() === 'unlink',
                             'is-selecting': props.tool.mode() === 'select',
+                            'is-flowing': props.settings.animate_flow(),
                         },
                     ]}
                     aria-hidden="true"
@@ -362,6 +362,8 @@ export default function Canvas(props: CanvasProps) {
                                                 ? { x: point.from.x + 1, y: point.from.y }
                                                 : point.to;
                                         };
+                                        const path = () =>
+                                            edge_path(ports().from, ports().to, link_routing());
 
                                         return (
                                             <g>
@@ -401,11 +403,7 @@ export default function Canvas(props: CanvasProps) {
                                                 </marker>
                                                 <path
                                                     class="canvas-link__hit"
-                                                    d={edge_path(
-                                                        ports().from,
-                                                        ports().to,
-                                                        link_routing(),
-                                                    )}
+                                                    d={path()}
                                                     onClick={() =>
                                                         props.tool.handle_edge_click(edge.id)
                                                     }
@@ -418,13 +416,16 @@ export default function Canvas(props: CanvasProps) {
                                                             'is-invalid': invalid(),
                                                         },
                                                     ]}
-                                                    d={edge_path(
-                                                        ports().from,
-                                                        ports().to,
-                                                        link_routing(),
-                                                    )}
+                                                    d={path()}
                                                     stroke={`url(#${gradient_id()})`}
                                                     marker-end={`url(#${marker_id()})`}
+                                                />
+                                                <path
+                                                    class={[
+                                                        'canvas-link__flow',
+                                                        { 'is-invalid': invalid() },
+                                                    ]}
+                                                    d={path()}
                                                 />
                                             </g>
                                         );
@@ -436,26 +437,31 @@ export default function Canvas(props: CanvasProps) {
                 </svg>
 
                 <Show when={selected_link_ports()}>
-                    {(ports) => (
-                        <button
-                            type="button"
-                            class="link-delete"
-                            title="Delete link"
-                            aria-label="Delete link"
-                            style={{
-                                left: `${edge_midpoint(ports().from, ports().to, link_routing()).x}px`,
-                                top: `${edge_midpoint(ports().from, ports().to, link_routing()).y}px`,
-                                transform: `translate(-50%, -50%) scale(${1 / scale()})`,
-                            }}
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                props.tool.delete_selected_link();
-                            }}
-                        >
-                            ×
-                        </button>
-                    )}
+                    {(ports) => {
+                        const midpoint = () =>
+                            edge_midpoint(ports().from, ports().to, link_routing());
+
+                        return (
+                            <button
+                                type="button"
+                                class="link-delete"
+                                title="Delete link"
+                                aria-label="Delete link"
+                                style={{
+                                    left: `${midpoint().x}px`,
+                                    top: `${midpoint().y}px`,
+                                    transform: `translate(-50%, -50%) scale(${1 / scale()})`,
+                                }}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    props.tool.delete_selected_link();
+                                }}
+                            >
+                                ×
+                            </button>
+                        );
+                    }}
                 </Show>
 
                 <For each={props.controller.nodes()} keyed={false}>

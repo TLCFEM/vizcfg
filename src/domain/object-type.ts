@@ -208,8 +208,18 @@ export class ObjectType {
                 const number_value = Number(value);
                 return Number.isFinite(number_value) ? number_value : value;
             }
-            case 'boolean':
+            case 'boolean': {
+                if (typeof value === 'string') {
+                    const normalized = value.trim().toLowerCase();
+                    if (['false', '0', 'no', 'off'].includes(normalized)) {
+                        return false;
+                    }
+                    if (['true', '1', 'yes', 'on'].includes(normalized)) {
+                        return true;
+                    }
+                }
                 return Boolean(value);
+            }
             default:
                 return value;
         }
@@ -251,9 +261,9 @@ export class ObjectType {
                 }
             }
 
-            if (property.type === 'json') {
+            if (property.type === 'json' && typeof value === 'string') {
                 try {
-                    JSON.parse(String(value));
+                    JSON.parse(value);
                 } catch {
                     issues.push({ key: property.name, message: 'Enter valid JSON.' });
                 }

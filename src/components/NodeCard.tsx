@@ -1,7 +1,8 @@
 import { For, Show } from 'solid-js';
 import type { PipelineNode, NodePosition } from '../domain/node';
-import type { PropertyIssue } from '../domain/object-type';
+import type { ObjectType, PropertyIssue } from '../domain/object-type';
 import { endpoint_slot_count, port_slot } from '../domain/graph';
+import { pluralize } from '../domain/format';
 
 interface NodeCardProps {
     node: () => PipelineNode;
@@ -29,6 +30,9 @@ export default function NodeCard(props: NodeCardProps) {
     let drag_state: DragState | null = null;
 
     const node = () => props.node();
+    const object_type = (): ObjectType => node().object_type;
+    const is_builtin = (): boolean => node().is_builtin;
+    const position = (): NodePosition => node().position;
 
     function handle_pointer_down(event: PointerEvent): void {
         const current_node = node();
@@ -92,9 +96,8 @@ export default function NodeCard(props: NodeCardProps) {
 
     const issues = () => props.issues;
     const on_cycle = () => issues().some((issue) => issue.key === 'cycle');
-    const input_slots = () => endpoint_slot_count(props.input_links, node().object_type.max_inputs);
-    const output_slots = () =>
-        endpoint_slot_count(props.output_links, node().object_type.max_outputs);
+    const input_slots = () => endpoint_slot_count(props.input_links, object_type().max_inputs);
+    const output_slots = () => endpoint_slot_count(props.output_links, object_type().max_outputs);
     const slot_positions = (count: number, linked: number) =>
         Array.from({ length: count }, (_, index) => ({
             slot: port_slot(index, count),
@@ -107,17 +110,17 @@ export default function NodeCard(props: NodeCardProps) {
             class={[
                 'node-card',
                 {
-                    'node-card--endpoint': node().is_builtin,
-                    'node-card--multi': node().object_type.is_multi_slot,
+                    'node-card--endpoint': is_builtin(),
+                    'node-card--multi': object_type().is_multi_slot,
                     'is-selected': props.selected,
                     'is-link-source': props.link_source,
                     'is-invalid': issues().length > 0,
                 },
             ]}
             style={{
-                left: `${node().position.x}px`,
-                top: `${node().position.y}px`,
-                '--node-accent': node().object_type.color,
+                left: `${position().x}px`,
+                top: `${position().y}px`,
+                '--node-accent': object_type().color,
             }}
             onClick={handle_select}
         >
@@ -128,27 +131,28 @@ export default function NodeCard(props: NodeCardProps) {
                 onPointerMove={handle_pointer_move}
                 onPointerUp={handle_pointer_up}
             >
-                <span class="node-card__icon">{node().object_type.icon}</span>
+                <span class="node-card__icon">{object_type().icon}</span>
                 <div class="node-card__titles">
                     <span class="node-card__label">{node().label}</span>
                     <div class="node-card__meta">
-                        <span class="node-card__type">{node().object_type.name}</span>
+                        <span class="node-card__type">{object_type().name}</span>
                         <span
                             class={[
                                 'node-card__slots',
-                                { 'is-multi': node().object_type.is_multi_slot },
+                                { 'is-multi': object_type().is_multi_slot },
                             ]}
-                            title={node().object_type.slot_summary}
+                            title={object_type().slot_summary}
                         >
-                            {node().object_type.slot_badge}
+                            {object_type().slot_badge}
                         </span>
                     </div>
                 </div>
-                <Show when={!node().is_builtin && props.can_delete}>
+                <Show when={!is_builtin() && props.can_delete}>
                     <button
                         type="button"
                         class="node-card__delete"
                         title="Delete object"
+                        aria-label={`Delete ${node().label}`}
                         onClick={handle_delete}
                     >
                         ×
@@ -158,9 +162,7 @@ export default function NodeCard(props: NodeCardProps) {
             <div class="node-card__summary">{node().summary || 'No properties'}</div>
             <Show when={issues().length > 0}>
                 <div class="node-card__warning">
-                    {on_cycle()
-                        ? 'Cycle detected'
-                        : `${issues().length} issue${issues().length === 1 ? '' : 's'}`}
+                    {on_cycle() ? 'Cycle detected' : pluralize(issues().length, 'issue')}
                 </div>
             </Show>
             <Show when={input_slots() > 0}>

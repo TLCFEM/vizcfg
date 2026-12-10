@@ -25,6 +25,8 @@ export interface CanvasSettings {
     set_snap_to_grid: (enabled: boolean) => void;
     orthogonal_links: () => boolean;
     set_orthogonal_links: (enabled: boolean) => void;
+    animate_flow: () => boolean;
+    set_animate_flow: (enabled: boolean) => void;
     acyclic_required: () => boolean;
     set_acyclic_required: (enabled: boolean) => void;
     theme: () => ThemePreference;
@@ -69,6 +71,7 @@ function store_theme(theme: ThemePreference): void {
 export function create_canvas_settings(): CanvasSettings {
     const [snap_to_grid, set_snap_to_grid] = createSignal(false);
     const [orthogonal_links, set_orthogonal_links] = createSignal(false);
+    const [animate_flow, set_animate_flow] = createSignal(false);
     const [acyclic_required, set_acyclic_required] = createSignal(true);
     const [theme, set_theme] = createSignal<ThemePreference>(read_stored_theme());
 
@@ -82,6 +85,8 @@ export function create_canvas_settings(): CanvasSettings {
         set_snap_to_grid,
         orthogonal_links,
         set_orthogonal_links,
+        animate_flow,
+        set_animate_flow,
         acyclic_required,
         set_acyclic_required,
         theme,

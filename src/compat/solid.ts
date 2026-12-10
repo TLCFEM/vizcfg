@@ -176,50 +176,107 @@ export function batch<T>(callback: () => T): T {
 }
 
 type Props = Record<string, unknown>;
+type MaybeAccessorProps = Props | (() => Props | undefined) | undefined;
 
-function define_getter(target: Props, source: Props, key: string): void {
-    Object.defineProperty(target, key, {
-        enumerable: true,
-        configurable: true,
-        get: () => source[key],
-    });
+function resolve_props(source: MaybeAccessorProps): Props | undefined {
+    return typeof source === 'function' ? source() : source;
 }
 
-export function mergeProps(...sources: Array<Props | undefined>): Props {
-    const merged: Props = {};
+function define_getter(target: Props, source: Props, key: string): void {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    Object.defineProperty(
+        target,
+        key,
+        descriptor?.get
+            ? descriptor
+            : {
+                  enumerable: true,
+                  configurable: true,
+                  get: () => source[key],
+              },
+    );
+}
 
-    for (let index = sources.length - 1; index >= 0; index -= 1) {
-        const source = sources[index];
-        if (!source) {
-            continue;
-        }
-        for (const key of Object.keys(source)) {
-            if (!(key in merged)) {
-                define_getter(merged, source, key);
-            }
-        }
-    }
+/**
+ * Solid 1 mergeProps semantics: a later source overrides an earlier one, but
+ * only when its value is defined. Reading through the proxy keeps getters and
+ * Accessor-returning sources live, matching how Solid 1 libraries use it.
+ */
+export function mergeProps(...sources: MaybeAccessorProps[]): Props {
+    const merged = new Proxy<Props>(
+        {},
+        {
+            get(_target, key) {
+                if (typeof key !== 'string') {
+                    return undefined;
+                }
+                for (let index = sources.length - 1; index >= 0; index -= 1) {
+                    const source = resolve_props(sources[index]);
+                    const value = source?.[key];
+                    if (value !== undefined) {
+                        return value;
+                    }
+                }
+                return undefined;
+            },
+            has(_target, key) {
+                return sources.some((source) => {
+                    const resolved = resolve_props(source);
+                    return resolved ? key in resolved : false;
+                });
+            },
+            ownKeys() {
+                const keys = new Set<string>();
+                for (const source of sources) {
+                    const resolved = resolve_props(source);
+                    for (const key of Object.keys(resolved ?? {})) {
+                        keys.add(key);
+                    }
+                }
+                return [...keys];
+            },
+            getOwnPropertyDescriptor(_target, key) {
+                if (typeof key !== 'string') {
+                    return undefined;
+                }
+                for (const source of sources) {
+                    const resolved = resolve_props(source);
+                    if (resolved && key in resolved) {
+                        return { enumerable: true, configurable: true };
+                    }
+                }
+                return undefined;
+            },
+        },
+    );
 
     return merged;
 }
 
+/**
+ * Split props into one object per requested key group plus a trailing object
+ * with everything else. Getters are preserved so reactive props stay reactive.
+ */
 export function splitProps(props: Props, ...groups: Array<string | string[]>): [Props, ...Props[]] {
-    const requested_keys = groups.flat();
-    const key_set = new Set(requested_keys);
-    const picked: Props = {};
+    const key_groups = groups.map((group) => (Array.isArray(group) ? group : [group]));
+    const requested_keys = new Set(key_groups.flat());
+    const picked = key_groups.map(() => ({}) as Props);
 
-    for (const key of requested_keys) {
-        if (key in props) {
-            define_getter(picked, props, key);
+    key_groups.forEach((group, index) => {
+        for (const key of group) {
+            if (key in props) {
+                define_getter(picked[index], props, key);
+            }
         }
-    }
+    });
 
     const rest: Props = {};
     for (const key of Object.keys(props)) {
-        if (!key_set.has(key)) {
+        if (!requested_keys.has(key)) {
             define_getter(rest, props, key);
         }
     }
 
-    return [picked, rest];
+    const [first, ...remaining] = picked;
+    return (first ? [first, ...remaining, rest] : [rest]) as [Props, ...Props[]];
 }

@@ -2,14 +2,43 @@ import { For, Show, createSignal } from 'solid-js';
 import { Dialog } from './ark-ui';
 import { Portal } from '@solidjs/web';
 import { GRID_SIZE, THEME_OPTIONS, type CanvasSettings } from '../domain/settings';
-import type { SchemaController } from '../domain/schema';
+import type { SchemaController, SchemaLoadResult } from '../domain/schema';
 import type { ObjectTypeRegistry } from '../domain/object-type';
 import type { PipelineController } from '../domain/pipeline';
+import { pluralize } from '../domain/format';
 
 interface SettingsDialogProps {
     settings: CanvasSettings;
     schema?: SchemaController;
     controller?: PipelineController;
+}
+
+interface SettingsToggleProps {
+    title: string;
+    hint: string;
+    checked: boolean;
+    on_change: (checked: boolean) => void;
+}
+
+function SettingsToggle(props: SettingsToggleProps) {
+    return (
+        <label class="settings-row">
+            <span class="settings-row__copy">
+                <span class="settings-row__title">{props.title}</span>
+                <span class="settings-row__hint">{props.hint}</span>
+            </span>
+            <span class="switch-field settings-row__switch">
+                <input
+                    type="checkbox"
+                    checked={props.checked}
+                    onChange={(event) => props.on_change(event.currentTarget.checked)}
+                />
+                <span class="switch-field__track">
+                    <span class="switch-field__thumb" />
+                </span>
+            </span>
+        </label>
+    );
 }
 
 /** File.text() is standard, but FileReader keeps older test environments happy. */
@@ -38,15 +67,13 @@ export default function SettingsDialog(props: SettingsDialogProps) {
         const changes: string[] = [];
 
         if (update.updated > 0) {
-            changes.push(`${update.updated} object${update.updated === 1 ? '' : 's'} updated`);
+            changes.push(`${pluralize(update.updated, 'object')} updated`);
         }
         if (update.removed > 0) {
-            changes.push(`${update.removed} object${update.removed === 1 ? '' : 's'} removed`);
+            changes.push(`${pluralize(update.removed, 'object')} removed`);
         }
         if (update.edges_removed > 0) {
-            changes.push(
-                `${update.edges_removed} link${update.edges_removed === 1 ? '' : 's'} removed`,
-            );
+            changes.push(`${pluralize(update.edges_removed, 'link')} removed`);
         }
 
         set_canvas_note(
@@ -54,6 +81,21 @@ export default function SettingsDialog(props: SettingsDialogProps) {
                 ? `Canvas updated — ${changes.join(', ')}.`
                 : 'Canvas already matches the loaded schema.',
         );
+    }
+
+    function apply_result(result: SchemaLoadResult): void {
+        if (result.ok) {
+            apply_to_canvas(result.registry);
+        }
+    }
+
+    function run_schema_load(load: (schema: SchemaController) => SchemaLoadResult): void {
+        if (!props.schema) {
+            return;
+        }
+
+        set_canvas_note('');
+        apply_result(load(props.schema));
     }
 
     async function handle_schema_file(event: Event): Promise<void> {
@@ -75,34 +117,7 @@ export default function SettingsDialog(props: SettingsDialogProps) {
             return;
         }
 
-        const result = props.schema.load_text(source, file.name);
-        if (result.ok) {
-            apply_to_canvas(result.registry);
-        }
-    }
-
-    function load_pal_example(): void {
-        if (!props.schema) {
-            return;
-        }
-
-        set_canvas_note('');
-        const result = props.schema.load_pal_example();
-        if (result.ok) {
-            apply_to_canvas(result.registry);
-        }
-    }
-
-    function restore_default(): void {
-        if (!props.schema) {
-            return;
-        }
-
-        set_canvas_note('');
-        const result = props.schema.load_default();
-        if (result.ok) {
-            apply_to_canvas(result.registry);
-        }
+        apply_result(props.schema.load_text(source, file.name));
     }
 
     return (
@@ -157,150 +172,122 @@ export default function SettingsDialog(props: SettingsDialogProps) {
                                 </div>
                             </div>
 
-                            <label class="settings-row">
-                                <span class="settings-row__copy">
-                                    <span class="settings-row__title">Snap to grid</span>
-                                    <span class="settings-row__hint">
-                                        Align dropped and dragged objects to the {GRID_SIZE}px grid.
-                                    </span>
-                                </span>
-                                <span class="switch-field settings-row__switch">
-                                    <input
-                                        type="checkbox"
-                                        checked={props.settings.snap_to_grid()}
-                                        onChange={(event) =>
-                                            props.settings.set_snap_to_grid(
-                                                event.currentTarget.checked,
-                                            )
-                                        }
-                                    />
-                                    <span class="switch-field__track">
-                                        <span class="switch-field__thumb" />
-                                    </span>
-                                </span>
-                            </label>
+                            <SettingsToggle
+                                title="Snap to grid"
+                                hint={`Align dropped and dragged objects to the ${GRID_SIZE}px grid.`}
+                                checked={props.settings.snap_to_grid()}
+                                on_change={props.settings.set_snap_to_grid}
+                            />
 
-                            <label class="settings-row">
-                                <span class="settings-row__copy">
-                                    <span class="settings-row__title">
-                                        Horizontal / vertical links
-                                    </span>
-                                    <span class="settings-row__hint">
-                                        Route links as right-angled segments instead of curves.
-                                    </span>
-                                </span>
-                                <span class="switch-field settings-row__switch">
-                                    <input
-                                        type="checkbox"
-                                        checked={props.settings.orthogonal_links()}
-                                        onChange={(event) =>
-                                            props.settings.set_orthogonal_links(
-                                                event.currentTarget.checked,
-                                            )
-                                        }
-                                    />
-                                    <span class="switch-field__track">
-                                        <span class="switch-field__thumb" />
-                                    </span>
-                                </span>
-                            </label>
+                            <SettingsToggle
+                                title="Horizontal / vertical links"
+                                hint="Route links as right-angled segments instead of curves."
+                                checked={props.settings.orthogonal_links()}
+                                on_change={props.settings.set_orthogonal_links}
+                            />
 
-                            <label class="settings-row">
-                                <span class="settings-row__copy">
-                                    <span class="settings-row__title">Acyclic graph only</span>
-                                    <span class="settings-row__hint">
-                                        Reject links that would create a loop and highlight any
-                                        existing loop on the canvas.
-                                    </span>
-                                </span>
-                                <span class="switch-field settings-row__switch">
-                                    <input
-                                        type="checkbox"
-                                        checked={props.settings.acyclic_required()}
-                                        onChange={(event) =>
-                                            props.settings.set_acyclic_required(
-                                                event.currentTarget.checked,
-                                            )
-                                        }
-                                    />
-                                    <span class="switch-field__track">
-                                        <span class="switch-field__thumb" />
-                                    </span>
-                                </span>
-                            </label>
+                            <SettingsToggle
+                                title="Acyclic graph only"
+                                hint="Reject links that would create a loop and highlight any existing loop on the canvas."
+                                checked={props.settings.acyclic_required()}
+                                on_change={props.settings.set_acyclic_required}
+                            />
+
+                            <SettingsToggle
+                                title="Animate data flow"
+                                hint="Move a pulse along every link from its output slot to its input slot."
+                                checked={props.settings.animate_flow()}
+                                on_change={props.settings.set_animate_flow}
+                            />
                         </div>
 
                         <Show when={props.schema}>
-                            <section
-                                class="settings-section"
-                                aria-labelledby="settings-schema-title"
-                            >
-                                <div class="settings-section__header">
-                                    <h3 class="settings-section__title" id="settings-schema-title">
-                                        Object schema
-                                    </h3>
-                                    <span class="settings-section__meta">
-                                        {props.schema!.info().name} · v
-                                        {props.schema!.info().version} ·{' '}
-                                        {props.schema!.info().object_count} objects
-                                    </span>
-                                </div>
+                            {(schema) => (
+                                <section
+                                    class="settings-section"
+                                    aria-labelledby="settings-schema-title"
+                                >
+                                    <div class="settings-section__header">
+                                        <h3
+                                            class="settings-section__title"
+                                            id="settings-schema-title"
+                                        >
+                                            Object schema
+                                        </h3>
+                                        <span class="settings-section__meta">
+                                            {schema().info().name} · v{schema().info().version} ·{' '}
+                                            {pluralize(schema().info().object_count, 'object')}
+                                        </span>
+                                    </div>
 
-                                <p class="settings-row__hint">
-                                    Upload a YAML or JSON schema to replace the object library.
-                                    Objects already on the canvas are rebound when their type id is
-                                    still declared; objects with unknown types are removed.
-                                </p>
-
-                                <div class="settings-schema__actions">
-                                    <label class="button settings-schema__upload">
-                                        <input
-                                            class="visually-hidden"
-                                            type="file"
-                                            accept=".yaml,.yml,.json,application/json,application/x-yaml,text/yaml"
-                                            onChange={handle_schema_file}
-                                        />
-                                        ⇪ Upload schema
-                                    </label>
-                                    <button type="button" class="button" onClick={load_pal_example}>
-                                        Load PAL example
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="button settings-schema__restore"
-                                        onClick={restore_default}
-                                    >
-                                        Restore default
-                                    </button>
-                                </div>
-
-                                <div class="settings-schema__source">
-                                    <span class="settings-section__meta">
-                                        Source: {props.schema!.info().source}
-                                    </span>
-                                    <span class="settings-section__meta">
-                                        {props.schema!.registry().schema_name} ·{' '}
-                                        {props.schema!.registry().all().length} registered types
-                                    </span>
-                                </div>
-
-                                <Show when={props.schema!.error()}>
-                                    <p
-                                        class="settings-schema__message settings-schema__message--error"
-                                        role="alert"
-                                    >
-                                        {props.schema!.error()}
+                                    <p class="settings-row__hint">
+                                        Upload a YAML or JSON schema to replace the object library.
+                                        Objects already on the canvas are rebound when their type id
+                                        is still declared; objects with unknown types are removed.
                                     </p>
-                                </Show>
-                                <Show when={props.schema!.status()}>
-                                    <p class="settings-schema__message settings-schema__message--ok">
-                                        {props.schema!.status()}
-                                    </p>
-                                </Show>
-                                <Show when={canvas_note()}>
-                                    <p class="settings-schema__message">{canvas_note()}</p>
-                                </Show>
-                            </section>
+
+                                    <div class="settings-schema__actions">
+                                        <label class="button settings-schema__upload">
+                                            <input
+                                                class="visually-hidden"
+                                                type="file"
+                                                accept=".yaml,.yml,.json,application/json,application/x-yaml,text/yaml"
+                                                onChange={handle_schema_file}
+                                            />
+                                            ⇪ Upload schema
+                                        </label>
+                                        <button
+                                            type="button"
+                                            class="button"
+                                            onClick={() =>
+                                                run_schema_load((controller) =>
+                                                    controller.load_pal_example(),
+                                                )
+                                            }
+                                        >
+                                            Load PAL example
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="button settings-schema__restore"
+                                            onClick={() =>
+                                                run_schema_load((controller) =>
+                                                    controller.load_default(),
+                                                )
+                                            }
+                                        >
+                                            Restore default
+                                        </button>
+                                    </div>
+
+                                    <div class="settings-schema__source">
+                                        <span class="settings-section__meta">
+                                            Source: {schema().info().source}
+                                        </span>
+                                        <span class="settings-section__meta">
+                                            {schema().registry().schema_name} ·{' '}
+                                            {schema().registry().all().length} registered types
+                                        </span>
+                                    </div>
+
+                                    <Show when={schema().error()}>
+                                        <p
+                                            class="settings-schema__message settings-schema__message--error"
+                                            role="alert"
+                                        >
+                                            {schema().error()}
+                                        </p>
+                                    </Show>
+                                    <Show when={schema().status()}>
+                                        <p class="settings-schema__message settings-schema__message--ok">
+                                            {schema().status()}
+                                        </p>
+                                    </Show>
+                                    <Show when={canvas_note()}>
+                                        <p class="settings-schema__message">{canvas_note()}</p>
+                                    </Show>
+                                </section>
+                            )}
                         </Show>
 
                         <div class="dialog-actions">

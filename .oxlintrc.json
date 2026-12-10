@@ -1,6 +1,6 @@
 {
     "jsPlugins": ["eslint-plugin-solid"],
-    "ignorePatterns": ["**/*.gen.*", "dist"],
+    "ignorePatterns": ["**/*.gen.*", "dist", "coverage"],
     "settings": {
         "solid": {
             "version": 2

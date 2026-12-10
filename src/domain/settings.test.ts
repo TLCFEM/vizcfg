@@ -20,6 +20,7 @@ describe('canvas settings', () => {
 
         expect(settings.snap_to_grid()).toBe(false);
         expect(settings.orthogonal_links()).toBe(false);
+        expect(settings.animate_flow()).toBe(false);
         expect(settings.acyclic_required()).toBe(true);
         expect(settings.theme()).toBe('system');
     });
@@ -46,6 +47,18 @@ describe('canvas settings', () => {
         settings.set_orthogonal_links(false);
         flush();
         expect(settings.orthogonal_links()).toBe(false);
+    });
+
+    it('stores the data-flow animation toggle reactively', () => {
+        const settings = create_canvas_settings();
+
+        settings.set_animate_flow(true);
+        flush();
+        expect(settings.animate_flow()).toBe(true);
+
+        settings.set_animate_flow(false);
+        flush();
+        expect(settings.animate_flow()).toBe(false);
     });
 
     it('stores the acyclic toggle reactively', () => {
@@ -92,12 +105,14 @@ describe('canvas settings', () => {
         expect(settings.orthogonal_links()).toBe(false);
 
         settings.set_orthogonal_links(true);
+        settings.set_animate_flow(true);
         settings.set_acyclic_required(false);
         settings.set_snap_to_grid(false);
         flush();
 
         expect(settings.snap_to_grid()).toBe(false);
         expect(settings.orthogonal_links()).toBe(true);
+        expect(settings.animate_flow()).toBe(true);
         expect(settings.acyclic_required()).toBe(false);
     });
 

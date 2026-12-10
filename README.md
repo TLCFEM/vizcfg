@@ -37,8 +37,8 @@ Open the URL printed by Vite (default `http://localhost:3000`).
 
 ## UI layout
 
-- **Canvas** — the full workspace. The built-in `Source` and `Sink` endpoints
-  are always present. Objects are dragged here from the library.
+- **Canvas** — the full workspace. It starts empty; objects are dragged here
+  from the library. Scroll to zoom and drag the background to pan.
 - **Object library** — a floating, collapsible Ark UI tree grouped by category.
   Every non-built-in object type in `src/object-types/` appears automatically.
 - **Inspector** — a floating panel for the selected object. It renders required
@@ -126,6 +126,11 @@ The role determines which ports an object exposes and which class is created:
 | `transform` | `TransformObjectType` | yes   | yes    | Processing step      |
 | `sink`      | `SinkObjectType`      | yes   | no     | Pipeline exit point  |
 
+A source therefore only has outgoing links, a sink only incoming links, and an
+intermediate object can have both. Each port may carry multiple links, so one
+object can fan out to several downstream objects or receive from several
+upstream ones.
+
 `ObjectType` is the shared base class. It validates the schema, exposes
 required and optional properties, creates defaults, coerces values, and
 validates configured values. `ObjectTypeRegistry` owns the loaded types and
@@ -148,11 +153,12 @@ Object type files may include `extends: <type-id>`. Properties are merged by
 key (the child wins), and circular inheritance is rejected. This keeps shared
 fields such as authentication options in one definition.
 
-### Built-in endpoints
+### Reserved endpoint identifiers
 
-`builtin.source` and `builtin.sink` are defined in code rather than YAML. They
-live in the node list but are excluded from the object library. Endpoints are
-pinned to the sides of the canvas and cannot be moved or deleted.
+`builtin.source` and `builtin.sink` are defined in code rather than YAML and are
+excluded from the object library. They are reserved as the `entry` and `exit`
+identifiers in exported configuration, but they are not placed on the canvas:
+the editor starts with an empty graph.
 
 ## Nodes and graph rules
 
@@ -167,19 +173,17 @@ checking reachability before inserting a link.
 
 Dropping a new object calls `auto_connect`:
 
-1. Find the nearest upstream object whose output port is within the snap radius
-   of the new object's input port.
-2. Find the nearest downstream object whose input port is within the snap
-   radius of the new object's output port.
-3. If an object is missing, fall back to the built-in `Source` or `Sink`.
-4. Remove a direct source-to-sink edge when the new object replaces it.
-5. Reject edges that would create a cycle.
+1. If the new object accepts input, find the nearest upstream object whose
+   output port is within the snap radius of its input port.
+2. If the new object accepts output, find the nearest downstream object whose
+   input port is within the snap radius of its output port.
+3. Remove a direct upstream-to-downstream edge when the new object replaces it.
+4. Reject edges that would create a cycle.
 
-The fallback guarantees that the first dropped object becomes:
-
-```text
-Source -> new object -> Sink
-```
+Only the ports the role actually exposes are used: a dropped source never gets
+an incoming link, and a dropped sink never gets an outgoing one. Objects with no
+eligible neighbour stay unlinked, so the first dropped object simply sits on the
+empty canvas. Additional incoming or outgoing links are added in Link mode.
 
 ### Manual links
 
@@ -229,25 +233,29 @@ version: 1
 entry: builtin.source
 exit: builtin.sink
 nodes:
-    - id: builtin.source
-      type: builtin.source
-      label: Source
-      properties: {}
+    - id: http-source-9a1b2c3d
+      type: http-source
+      label: HTTP Source 1
+      properties:
+          url: 'https://api.example.com/items'
+          method: GET
     - id: map-2f34a1c0
       type: map
       label: Map Fields 1
       properties:
           expression: '({ id: item.id, name: item.title })'
           drop_unmapped: true
-    - id: builtin.sink
-      type: builtin.sink
-      label: Sink
-      properties: {}
+    - id: console-sink-4e5f6a7b
+      type: console-sink
+      label: Console Sink 1
+      properties:
+          prefix: '[pipeline]'
+          pretty: true
 edges:
-    - from: builtin.source
+    - from: http-source-9a1b2c3d
       to: map-2f34a1c0
     - from: map-2f34a1c0
-      to: builtin.sink
+      to: console-sink-4e5f6a7b
 ```
 
 JSON output uses the same shape with four-space indentation. JSON-typed

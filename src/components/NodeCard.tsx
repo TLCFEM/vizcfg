@@ -7,6 +7,7 @@ interface NodeCardProps {
     drag_enabled: boolean;
     link_source: boolean;
     can_delete: boolean;
+    to_content_point: (client_x: number, client_y: number) => NodePosition;
     on_select: (id: string) => void;
     on_move: (id: string, position: NodePosition) => void;
     on_delete: (id: string) => void;
@@ -41,11 +42,11 @@ export default function NodeCard(props: NodeCardProps) {
             return;
         }
 
-        const card_rect = card_ref.getBoundingClientRect();
+        const pointer = props.to_content_point(event.clientX, event.clientY);
         drag_state = {
             pointer_id: event.pointerId,
-            offset_x: event.clientX - card_rect.left,
-            offset_y: event.clientY - card_rect.top,
+            offset_x: pointer.x - current_node.position.x,
+            offset_y: pointer.y - current_node.position.y,
             canvas,
         };
 
@@ -59,13 +60,13 @@ export default function NodeCard(props: NodeCardProps) {
             return;
         }
 
-        const canvas_rect = drag_state.canvas.getBoundingClientRect();
+        const pointer = props.to_content_point(event.clientX, event.clientY);
         const max_x = Math.max(8, drag_state.canvas.clientWidth - 236);
         const max_y = Math.max(8, drag_state.canvas.clientHeight - 116);
 
         props.on_move(node().id, {
-            x: Math.min(max_x, Math.max(8, event.clientX - canvas_rect.left - drag_state.offset_x)),
-            y: Math.min(max_y, Math.max(8, event.clientY - canvas_rect.top - drag_state.offset_y)),
+            x: Math.min(max_x, Math.max(8, pointer.x - drag_state.offset_x)),
+            y: Math.min(max_y, Math.max(8, pointer.y - drag_state.offset_y)),
         });
     }
 

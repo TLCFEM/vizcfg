@@ -3,7 +3,6 @@ import { object_type_registry, type ObjectTypeRegistry } from './object-type';
 import { PipelineNode, type NodePosition } from './node';
 import {
     auto_connect,
-    create_endpoint_nodes,
     deduplicate_edges,
     edge_id,
     PIPELINE_NODE_HEIGHT,
@@ -14,11 +13,6 @@ import {
     type Edge,
 } from './graph';
 import { generate_config, type PipelineConfig } from './config';
-
-export interface CanvasSize {
-    width: number;
-    height: number;
-}
 
 export interface PipelineController {
     nodes: () => PipelineNode[];
@@ -37,21 +31,14 @@ export interface PipelineController {
     delete_node: (id: string) => void;
     add_link: (from_id: string, to_id: string) => ConnectionValidation;
     remove_link: (edge_identifier: string) => boolean;
-    update_canvas_size: (size: CanvasSize) => void;
     reset: () => void;
     export_config: () => PipelineConfig;
 }
 
-const INITIAL_SIZE: CanvasSize = { width: 1280, height: 720 };
-
 export function create_pipeline_controller(
     registry: ObjectTypeRegistry = object_type_registry,
 ): PipelineController {
-    let canvas_size = INITIAL_SIZE;
-
-    const [nodes, set_nodes] = createSignal<PipelineNode[]>(
-        create_endpoint_nodes(registry, canvas_size.width, canvas_size.height),
-    );
+    const [nodes, set_nodes] = createSignal<PipelineNode[]>([]);
     const [edges, set_edges] = createSignal<Edge[]>([]);
     const [selected_id, set_selected_id] = createSignal<string | null>(null);
     const [pipeline_name, set_pipeline_name] = createSignal('Untitled pipeline');
@@ -170,22 +157,8 @@ export function create_pipeline_controller(
         return true;
     }
 
-    function update_canvas_size(size: CanvasSize): void {
-        canvas_size = {
-            width: Math.max(480, size.width),
-            height: Math.max(420, size.height),
-        };
-
-        const endpoints = create_endpoint_nodes(registry, canvas_size.width, canvas_size.height);
-        const endpoints_by_id = new Map(endpoints.map((node) => [node.id, node]));
-
-        set_nodes((current_nodes) =>
-            current_nodes.map((node) => endpoints_by_id.get(node.id) ?? node),
-        );
-    }
-
     function reset(): void {
-        set_nodes(create_endpoint_nodes(registry, canvas_size.width, canvas_size.height));
+        set_nodes([]);
         set_edges([]);
         set_selected_id(null);
         set_pipeline_name('Untitled pipeline');
@@ -212,7 +185,6 @@ export function create_pipeline_controller(
         delete_node,
         add_link,
         remove_link,
-        update_canvas_size,
         reset,
         export_config,
     };

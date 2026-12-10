@@ -270,7 +270,21 @@ button {
     background-size:
         24px 24px,
         100% 100%;
-    cursor: default;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.canvas-surface.is-panning,
+.canvas-surface.is-panning.is-linking {
+    cursor: grabbing;
+}
+
+.canvas-viewport {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+    will-change: transform;
 }
 
 .canvas-surface::after {
@@ -363,9 +377,15 @@ button {
     font-weight: 600;
 }
 
-.canvas-hint span:last-child {
+.canvas-hint__copy {
     font-size: 12px;
     line-height: 1.5;
+}
+
+.canvas-hint__gestures {
+    color: rgba(148, 163, 184, 0.7);
+    font-size: 11px;
+    letter-spacing: 0.02em;
 }
 
 .canvas-drop-overlay {

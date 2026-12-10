@@ -1,10 +1,4 @@
 import { PipelineNode } from './node';
-import {
-    BUILTIN_SINK_ID,
-    BUILTIN_SOURCE_ID,
-    type ObjectTypeRegistry,
-    type ObjectType,
-} from './object-type';
 
 export interface Edge {
     id: string;
@@ -20,7 +14,6 @@ export interface Point {
 export const PIPELINE_NODE_WIDTH = 228;
 export const PIPELINE_NODE_HEIGHT = 108;
 export const SNAP_RADIUS = 280;
-export const CANVAS_MARGIN = 44;
 
 export function edge_id(from: string, to: string): string {
     return `${from}->${to}`;
@@ -87,36 +80,9 @@ export function distance(left: Point, right: Point): number {
     return Math.hypot(left.x - right.x, left.y - right.y);
 }
 
-export function create_endpoint_node(
-    object_type: ObjectType,
-    width: number,
-    height: number,
-): PipelineNode {
-    const y = Math.max(96, height / 2 - PIPELINE_NODE_HEIGHT / 2);
-    const id = object_type.id === BUILTIN_SOURCE_ID ? BUILTIN_SOURCE_ID : BUILTIN_SINK_ID;
-    const x =
-        object_type.id === BUILTIN_SOURCE_ID
-            ? CANVAS_MARGIN
-            : Math.max(CANVAS_MARGIN, width - PIPELINE_NODE_WIDTH - CANVAS_MARGIN);
-
-    return new PipelineNode(id, object_type, object_type.name, { x, y }, {});
-}
-
-export function create_endpoint_nodes(
-    registry: ObjectTypeRegistry,
-    width: number,
-    height: number,
-): PipelineNode[] {
-    return [
-        create_endpoint_node(registry.require(BUILTIN_SOURCE_ID), width, height),
-        create_endpoint_node(registry.require(BUILTIN_SINK_ID), width, height),
-    ];
-}
-
 /**
  * Insert a new node into the graph by snapping it to the nearest compatible
- * upstream and downstream objects. The source and sink are the fallbacks, so
- * the first dropped object always produces source -> object -> sink.
+ * upstream and downstream objects. Objects with no neighbours stay unlinked.
  */
 export function auto_connect(
     nodes: PipelineNode[],
@@ -148,23 +114,27 @@ export function auto_connect(
         }))
         .sort((left, right) => left.distance - right.distance);
 
-    const source = nodes.find((node) => node.id === BUILTIN_SOURCE_ID);
-    const sink = nodes.find((node) => node.id === BUILTIN_SINK_ID);
+    // Sources only expose an output port, sinks only an input port, and
+    // intermediate objects expose both, so a source can never gain an incoming
+    // link and a sink can never gain an outgoing one.
+    const nearest_upstream = new_node.accepts_input
+        ? upstream_candidates.find((candidate) => candidate.distance <= snap_radius)?.node
+        : undefined;
 
-    const nearest_upstream =
-        upstream_candidates.find((candidate) => candidate.distance <= snap_radius)?.node ?? source;
+    const downstream = new_node.accepts_output
+        ? downstream_candidates.find((candidate) => {
+              if (candidate.distance > snap_radius) {
+                  return false;
+              }
+              if (nearest_upstream && candidate.node.id === nearest_upstream.id) {
+                  return false;
+              }
+              return (
+                  !nearest_upstream || !path_exists(edges, candidate.node.id, nearest_upstream.id)
+              );
+          })?.node
+        : undefined;
 
-    const nearest_downstream = downstream_candidates.find((candidate) => {
-        if (candidate.distance > snap_radius) {
-            return false;
-        }
-        if (nearest_upstream && candidate.node.id === nearest_upstream.id) {
-            return false;
-        }
-        return !nearest_upstream || !path_exists(edges, candidate.node.id, nearest_upstream.id);
-    })?.node;
-
-    const downstream = nearest_downstream ?? sink;
     const next_edges = [...edges];
 
     if (nearest_upstream && downstream) {

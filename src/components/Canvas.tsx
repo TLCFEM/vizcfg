@@ -1,7 +1,7 @@
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import type { PipelineController } from '../domain/pipeline';
 import type { ConnectionTool } from '../domain/connection-tool';
-import { edge_path, input_port, output_port } from '../domain/graph';
+import { edge_path, input_port, output_port, type Point } from '../domain/graph';
 import NodeCard from './NodeCard';
 import { read_node_drag_data } from './drag-drop';
 
@@ -10,27 +10,144 @@ interface CanvasProps {
     tool: ConnectionTool;
 }
 
+const MIN_SCALE = 0.4;
+const MAX_SCALE = 2.4;
+const WHEEL_ZOOM_SENSITIVITY = 0.0015;
+const PAN_THRESHOLD = 3;
+
+interface PanState {
+    pointer_id: number;
+    start_x: number;
+    start_y: number;
+    origin_x: number;
+    origin_y: number;
+}
+
 export default function Canvas(props: CanvasProps) {
     let surface_ref: HTMLDivElement | undefined;
     const [drop_active, set_drop_active] = createSignal(false);
+    const [scale, set_scale] = createSignal(1);
+    const [pan, set_pan] = createSignal<Point>({ x: 0, y: 0 });
+    const [panning, set_panning] = createSignal(false);
+    let pan_state: PanState | null = null;
+    let pan_moved = false;
+    let suppress_click = false;
+
+    function to_content_point(client_x: number, client_y: number): Point {
+        const rect = surface_ref?.getBoundingClientRect();
+        const current_scale = scale();
+        const current_pan = pan();
+
+        return {
+            x: ((client_x - (rect?.left ?? 0)) - current_pan.x) / current_scale,
+            y: ((client_y - (rect?.top ?? 0)) - current_pan.y) / current_scale,
+        };
+    }
+
+    function is_background_target(target: EventTarget | null): boolean {
+        const element = target as HTMLElement | null;
+        if (!element || !surface_ref) {
+            return false;
+        }
+
+        return element === surface_ref || element.classList.contains('canvas-viewport');
+    }
+
+    function handle_wheel(event: WheelEvent): void {
+        if (!surface_ref) {
+            return;
+        }
+
+        event.preventDefault();
+
+        const rect = surface_ref.getBoundingClientRect();
+        const current_scale = scale();
+        const current_pan = pan();
+        const next_scale = Math.min(
+            MAX_SCALE,
+            Math.max(MIN_SCALE, current_scale * Math.exp(-event.deltaY * WHEEL_ZOOM_SENSITIVITY)),
+        );
+
+        if (next_scale === current_scale) {
+            return;
+        }
+
+        // Keep the content point under the cursor anchored while zooming.
+        const pointer_x = event.clientX - rect.left;
+        const pointer_y = event.clientY - rect.top;
+        const content_x = (pointer_x - current_pan.x) / current_scale;
+        const content_y = (pointer_y - current_pan.y) / current_scale;
+
+        set_scale(next_scale);
+        set_pan({
+            x: pointer_x - content_x * next_scale,
+            y: pointer_y - content_y * next_scale,
+        });
+    }
+
+    function handle_pointer_down(event: PointerEvent): void {
+        if (event.button !== 0 || !is_background_target(event.target)) {
+            return;
+        }
+
+        pan_state = {
+            pointer_id: event.pointerId,
+            start_x: event.clientX,
+            start_y: event.clientY,
+            origin_x: pan().x,
+            origin_y: pan().y,
+        };
+        pan_moved = false;
+        suppress_click = false;
+        set_panning(true);
+        surface_ref?.setPointerCapture(event.pointerId);
+    }
+
+    function handle_pointer_move(event: PointerEvent): void {
+        if (!pan_state || event.pointerId !== pan_state.pointer_id) {
+            return;
+        }
+
+        const delta_x = event.clientX - pan_state.start_x;
+        const delta_y = event.clientY - pan_state.start_y;
+
+        if (!pan_moved) {
+            if (Math.hypot(delta_x, delta_y) <= PAN_THRESHOLD) {
+                return;
+            }
+            pan_moved = true;
+        }
+
+        set_pan({
+            x: pan_state.origin_x + delta_x,
+            y: pan_state.origin_y + delta_y,
+        });
+    }
+
+    function handle_pointer_up(event: PointerEvent): void {
+        if (!pan_state || event.pointerId !== pan_state.pointer_id) {
+            return;
+        }
+
+        if (surface_ref?.hasPointerCapture(event.pointerId)) {
+            surface_ref.releasePointerCapture(event.pointerId);
+        }
+        suppress_click = pan_moved;
+        pan_state = null;
+        set_panning(false);
+    }
 
     onSettled(() => {
         if (!surface_ref) {
             return;
         }
 
-        const update_size = () => {
-            props.controller.update_canvas_size({
-                width: surface_ref?.clientWidth ?? 0,
-                height: surface_ref?.clientHeight ?? 0,
-            });
+        // The wheel listener must be non-passive so the canvas can own zooming.
+        surface_ref.addEventListener('wheel', handle_wheel, { passive: false });
+
+        return () => {
+            surface_ref?.removeEventListener('wheel', handle_wheel);
         };
-
-        update_size();
-        const observer = new ResizeObserver(update_size);
-        observer.observe(surface_ref);
-
-        return () => observer.disconnect();
     });
 
     function handle_drag_over(event: DragEvent): void {
@@ -62,17 +179,22 @@ export default function Canvas(props: CanvasProps) {
 
         props.tool.cancel();
 
-        const rect = surface_ref.getBoundingClientRect();
-        props.controller.add_node(type_id, {
-            x: event.clientX - rect.left,
-            y: event.clientY - rect.top,
-        });
+        props.controller.add_node(type_id, to_content_point(event.clientX, event.clientY));
     }
 
     function handle_background_click(event: MouseEvent): void {
-        if (event.target === event.currentTarget) {
-            props.tool.handle_background_click();
+        if (!is_background_target(event.target)) {
+            return;
         }
+
+        // A click always follows a pan gesture; ignore it so panning does not
+        // clear the current selection.
+        if (suppress_click) {
+            suppress_click = false;
+            return;
+        }
+
+        props.tool.handle_background_click();
     }
 
     return (
@@ -84,68 +206,90 @@ export default function Canvas(props: CanvasProps) {
                     'is-drop-target': drop_active(),
                     'is-linking': props.tool.mode() === 'link',
                     'is-unlinking': props.tool.mode() === 'unlink',
+                    'is-panning': panning(),
                 },
             ]}
+            style={{
+                'background-size': `${24 * scale()}px ${24 * scale()}px, 100% 100%`,
+                'background-position': `${pan().x}px ${pan().y}px, center`,
+            }}
             onDragOver={handle_drag_over}
             onDragLeave={handle_drag_leave}
             onDrop={handle_drop}
+            onPointerDown={handle_pointer_down}
+            onPointerMove={handle_pointer_move}
+            onPointerUp={handle_pointer_up}
+            onPointerCancel={handle_pointer_up}
             onClick={handle_background_click}
         >
-            <svg
-                class={['canvas-links', { 'is-unlinking': props.tool.mode() === 'unlink' }]}
-                aria-hidden="true"
+            <div
+                class="canvas-viewport"
+                style={{
+                    transform: `translate(${pan().x}px, ${pan().y}px) scale(${scale()})`,
+                }}
             >
-                <defs>
-                    <marker
-                        id="pipeline-arrow"
-                        markerWidth="8"
-                        markerHeight="8"
-                        refX="6"
-                        refY="4"
-                        orient="auto"
-                    >
-                        <path d="M 0 0 L 8 4 L 0 8 z" fill="currentColor" />
-                    </marker>
-                </defs>
-                <For each={props.controller.edges()}>
-                    {(edge) => {
-                        const from_node = () => props.controller.node_by_id(edge.from);
-                        const to_node = () => props.controller.node_by_id(edge.to);
+                <svg
+                    class={['canvas-links', { 'is-unlinking': props.tool.mode() === 'unlink' }]}
+                    aria-hidden="true"
+                >
+                    <defs>
+                        <marker
+                            id="pipeline-arrow"
+                            markerWidth="8"
+                            markerHeight="8"
+                            refX="6"
+                            refY="4"
+                            orient="auto"
+                        >
+                            <path d="M 0 0 L 8 4 L 0 8 z" fill="currentColor" />
+                        </marker>
+                    </defs>
+                    <For each={props.controller.edges()}>
+                        {(edge) => {
+                            const from_node = () => props.controller.node_by_id(edge.from);
+                            const to_node = () => props.controller.node_by_id(edge.to);
 
-                        return (
-                            <Show when={from_node() && to_node()}>
-                                <path
-                                    class="canvas-link"
-                                    d={edge_path(output_port(from_node()!), input_port(to_node()!))}
-                                    marker-end="url(#pipeline-arrow)"
-                                    onClick={() => props.tool.handle_edge_click(edge.id)}
-                                />
-                            </Show>
-                        );
-                    }}
+                            return (
+                                <Show when={from_node() && to_node()}>
+                                    <path
+                                        class="canvas-link"
+                                        d={edge_path(output_port(from_node()!), input_port(to_node()!))}
+                                        marker-end="url(#pipeline-arrow)"
+                                        onClick={() => props.tool.handle_edge_click(edge.id)}
+                                    />
+                                </Show>
+                            );
+                        }}
+                    </For>
+                </svg>
+
+                <For each={props.controller.nodes()} keyed={false}>
+                    {(node) => (
+                        <NodeCard
+                            node={node}
+                            to_content_point={to_content_point}
+                            selected={props.controller.selected_id() === node().id}
+                            drag_enabled={props.tool.mode() === 'select'}
+                            link_source={props.tool.is_pending(node().id)}
+                            can_delete={props.tool.mode() === 'select'}
+                            on_select={props.tool.handle_node_click}
+                            on_move={props.controller.move_node}
+                            on_delete={props.controller.delete_node}
+                        />
+                    )}
                 </For>
-            </svg>
-
-            <For each={props.controller.nodes()} keyed={false}>
-                {(node) => (
-                    <NodeCard
-                        node={node}
-                        selected={props.controller.selected_id() === node().id}
-                        drag_enabled={props.tool.mode() === 'select'}
-                        link_source={props.tool.is_pending(node().id)}
-                        can_delete={props.tool.mode() === 'select'}
-                        on_select={props.tool.handle_node_click}
-                        on_move={props.controller.move_node}
-                        on_delete={props.controller.delete_node}
-                    />
-                )}
-            </For>
+            </div>
 
             <Show when={props.controller.stats().nodes === 0}>
                 <div class="canvas-hint">
                     <span class="canvas-hint__icon">＋</span>
                     <strong>Drag an object from the library</strong>
-                    <span>The first object is wired between Source and Sink automatically.</span>
+                    <span class="canvas-hint__copy">
+                        Start with a blank canvas and build your pipeline from the first object.
+                    </span>
+                    <span class="canvas-hint__gestures">
+                        Scroll to zoom · Drag the background to pan
+                    </span>
                 </div>
             </Show>
 

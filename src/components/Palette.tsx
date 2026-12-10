@@ -10,6 +10,9 @@ interface PaletteNode {
     type_id?: string;
     icon?: string;
     color?: string;
+    slots?: string;
+    slot_summary?: string;
+    multi?: boolean;
     children?: PaletteNode[];
 }
 
@@ -31,8 +34,12 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                 fallback={
                     <TreeView.Item class="palette-item">
                         <div
-                            class="palette-item__body"
+                            class={[
+                                'palette-item__body',
+                                { 'palette-item__body--multi': props.node.multi },
+                            ]}
                             draggable="true"
+                            title={props.node.slot_summary}
                             onDragStart={(event) => {
                                 if (event.dataTransfer && props.node.type_id) {
                                     write_node_drag_data(event.dataTransfer, props.node.type_id);
@@ -45,6 +52,12 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                             <TreeView.ItemText class="palette-item__text">
                                 {props.node.label}
                             </TreeView.ItemText>
+                            <span
+                                class={['palette-item__slots', { 'is-multi': props.node.multi }]}
+                                title={props.node.slot_summary}
+                            >
+                                {props.node.slots}
+                            </span>
                             <span class="palette-item__grip" aria-hidden="true">
                                 ⠿
                             </span>
@@ -98,6 +111,9 @@ function PaletteLibrary(props: { groups: PaletteGroups }) {
                         type_id: object_type.id,
                         icon: object_type.icon,
                         color: object_type.color,
+                        slots: object_type.slot_badge,
+                        slot_summary: object_type.slot_summary,
+                        multi: object_type.is_multi_slot,
                     })),
                 })),
             },

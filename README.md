@@ -45,7 +45,10 @@ Open the URL printed by Vite (default `http://localhost:3000`).
   and reached again by panning. Scroll to zoom and drag the background to pan.
 - **Object library** — a floating, collapsible Ark UI tree grouped by the role
   derived from each object's slots: Sources, Transforms, and Sinks. Every
-  non-built-in object in the loaded schema appears automatically.
+  non-built-in object in the loaded schema appears automatically. Each row
+  shows its capacity as a compact badge (`1→1`, `3→1`, and so on); multi-slot
+  objects get a highlighted badge and icon ring so they stand apart from
+  single-slot objects.
 - **Inspector** — a floating panel for the selected object. It renders the slot
   range and the required and optional fields declared by the schema.
 - **Connection toolbar** — a floating bottom toolbar with three modes:
@@ -59,7 +62,10 @@ Open the URL printed by Vite (default `http://localhost:3000`).
   graph depth and crossing-minimizing order within each column.
 - **Export YAML** — opens a dialog with the generated configuration. The same
   data can be copied to the clipboard or downloaded as `pipeline.yaml`.
-- **Settings** — a dialog with three workspace toggles and schema controls:
+- **Settings** — a dialog with workspace toggles, a theme selector, and schema
+  controls:
+    - **Theme** follows the system appearance or forces light or dark. The
+      choice is remembered for the next visit.
     - **Snap to grid** aligns dropped and dragged objects to the 24 px grid.
     - **Horizontal / vertical links** routes links as right-angled segments
       instead of curves.
@@ -95,7 +101,7 @@ src/
 │   ├── NodeCard.tsx            draggable object card and ports
 │   ├── Palette.tsx             Ark UI tree of available object types
 │   ├── PropertyField.tsx       dynamic property controls
-│   ├── SettingsDialog.tsx      workspace toggles and schema upload
+│   ├── SettingsDialog.tsx      theme, workspace toggles, and schema upload
 │   ├── ark-ui.ts               typed façade around Ark UI components
 │   └── drag-drop.ts            palette-to-canvas drag payload
 ├── domain/
@@ -107,7 +113,8 @@ src/
 │   ├── object-type.ts          schema types, validation, and loaders
 │   ├── pipeline.ts             reactive pipeline controller
 │   ├── schema.ts               active schema controller and presets
-│   └── settings.ts             grid, link routing, and acyclic preferences
+│   ├── settings.ts             grid, link routing, acyclic, and theme preferences
+│   └── theme.ts                light/dark/system resolution and document theming
 ├── examples/
 │   └── pal-schema.yaml         bundled PAL schema example
 └── schema/                     data-driven pipeline definitions
@@ -167,7 +174,10 @@ Roles are derived from the slot ranges, not declared in the schema:
 number of links it can carry. For example, `join` requires two input links,
 `split` can fan out to two outputs, and a sink requires an input. The canvas
 draws one dot per declared slot — filled when linked, hollow when free — and
-flags objects whose link counts fall outside the declared range.
+flags objects whose link counts fall outside the declared range. Node cards and
+palette rows also carry a compact capacity badge; any type whose `max` exceeds
+one in either direction is highlighted as multi-slot, and node cards widen
+their colour rail.
 
 Links always leave the right edge of an object and arrive on the left edge. Each
 link gets its own dot in a column along that edge. A link is stroked with a

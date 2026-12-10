@@ -9,11 +9,13 @@ import { create_connection_tool } from './domain/connection-tool';
 import { create_pipeline_controller } from './domain/pipeline';
 import { create_schema_controller } from './domain/schema';
 import { create_canvas_settings } from './domain/settings';
+import { create_theme } from './domain/theme';
 import './App.css';
 
 export default function App() {
     const schemas = create_schema_controller();
     const settings = create_canvas_settings();
+    create_theme(settings.theme);
     const controller = create_pipeline_controller(schemas.registry, {
         enforce_acyclic: settings.acyclic_required,
     });

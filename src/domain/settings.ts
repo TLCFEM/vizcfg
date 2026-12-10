@@ -4,6 +4,22 @@ import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH, type Point } from './graph';
 /** Canvas grid spacing in content units. Also used as the snap step. */
 export const GRID_SIZE = 24;
 
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export interface ThemeOption {
+    value: ThemePreference;
+    label: string;
+    hint: string;
+}
+
+export const THEME_OPTIONS: readonly ThemeOption[] = [
+    { value: 'system', label: 'System', hint: 'Follow the system appearance.' },
+    { value: 'light', label: 'Light', hint: 'Always use the light theme.' },
+    { value: 'dark', label: 'Dark', hint: 'Always use the dark theme.' },
+];
+
+export const THEME_STORAGE_KEY = 'vizcfg.theme';
+
 export interface CanvasSettings {
     snap_to_grid: () => boolean;
     set_snap_to_grid: (enabled: boolean) => void;
@@ -11,16 +27,55 @@ export interface CanvasSettings {
     set_orthogonal_links: (enabled: boolean) => void;
     acyclic_required: () => boolean;
     set_acyclic_required: (enabled: boolean) => void;
+    theme: () => ThemePreference;
+    set_theme: (theme: ThemePreference) => void;
+}
+
+function read_stored_theme(): ThemePreference {
+    try {
+        if (typeof localStorage === 'undefined') {
+            return 'system';
+        }
+
+        const stored = localStorage.getItem(THEME_STORAGE_KEY);
+        if (stored === 'light' || stored === 'dark' || stored === 'system') {
+            return stored;
+        }
+    } catch {
+        // Storage can be unavailable in private modes; the default still works.
+    }
+
+    return 'system';
+}
+
+function store_theme(theme: ThemePreference): void {
+    try {
+        if (typeof localStorage === 'undefined') {
+            return;
+        }
+
+        localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+        // A blocked storage write should not break the theme toggle.
+    }
 }
 
 /**
  * Canvas preferences live for the whole session. They are deliberately kept
  * outside the pipeline so resetting the graph does not change the workspace.
+ * The theme is the exception: it is persisted so reopening the app keeps the
+ * chosen appearance.
  */
 export function create_canvas_settings(): CanvasSettings {
     const [snap_to_grid, set_snap_to_grid] = createSignal(false);
     const [orthogonal_links, set_orthogonal_links] = createSignal(false);
     const [acyclic_required, set_acyclic_required] = createSignal(true);
+    const [theme, set_theme] = createSignal<ThemePreference>(read_stored_theme());
+
+    const update_theme = (next: ThemePreference): void => {
+        set_theme(next);
+        store_theme(next);
+    };
 
     return {
         snap_to_grid,
@@ -29,6 +84,8 @@ export function create_canvas_settings(): CanvasSettings {
         set_orthogonal_links,
         acyclic_required,
         set_acyclic_required,
+        theme,
+        set_theme: update_theme,
     };
 }
 

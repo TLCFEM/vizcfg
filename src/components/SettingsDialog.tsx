@@ -1,7 +1,7 @@
-import { Show, createSignal } from 'solid-js';
+import { For, Show, createSignal } from 'solid-js';
 import { Dialog } from './ark-ui';
 import { Portal } from '@solidjs/web';
-import { GRID_SIZE, type CanvasSettings } from '../domain/settings';
+import { GRID_SIZE, THEME_OPTIONS, type CanvasSettings } from '../domain/settings';
 import type { SchemaController } from '../domain/schema';
 import type { ObjectTypeRegistry } from '../domain/object-type';
 import type { PipelineController } from '../domain/pipeline';
@@ -121,6 +121,42 @@ export default function SettingsDialog(props: SettingsDialogProps) {
                         </Dialog.Description>
 
                         <div class="settings-list">
+                            <div class="settings-row settings-row--control">
+                                <span class="settings-row__copy">
+                                    <span class="settings-row__title">Theme</span>
+                                    <span class="settings-row__hint">
+                                        Follow the system appearance or force light or dark.
+                                    </span>
+                                </span>
+                                <div class="theme-choice" role="group" aria-label="Theme">
+                                    <For each={THEME_OPTIONS}>
+                                        {(option) => (
+                                            <button
+                                                type="button"
+                                                class={[
+                                                    'theme-choice__option',
+                                                    {
+                                                        'is-active':
+                                                            props.settings.theme() === option.value,
+                                                    },
+                                                ]}
+                                                title={option.hint}
+                                                aria-pressed={
+                                                    props.settings.theme() === option.value
+                                                        ? 'true'
+                                                        : 'false'
+                                                }
+                                                onClick={() =>
+                                                    props.settings.set_theme(option.value)
+                                                }
+                                            >
+                                                {option.label}
+                                            </button>
+                                        )}
+                                    </For>
+                                </div>
+                            </div>
+
                             <label class="settings-row">
                                 <span class="settings-row__copy">
                                     <span class="settings-row__title">Snap to grid</span>

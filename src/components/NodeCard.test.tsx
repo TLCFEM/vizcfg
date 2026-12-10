@@ -99,6 +99,29 @@ describe('NodeCard', () => {
         );
     });
 
+    it('shows the slot capacity and marks multi-slot types', () => {
+        const multi = mount();
+        const multi_badge = multi.container.querySelector('.node-card__slots')!;
+
+        expect(multi.card.classList.contains('node-card--multi')).toBe(true);
+        expect(multi_badge.textContent?.trim()).toBe(transform_type.slot_badge);
+        expect(multi_badge.classList.contains('is-multi')).toBe(true);
+
+        const single = make_type({
+            type: 'single',
+            name: 'Single',
+            description: 'One slot per direction.',
+            inputs: { min: 1, max: 1 },
+            outputs: { min: 1, max: 1 },
+        });
+        const single_mount = mount({ node: make_node('single', single) });
+        const single_badge = single_mount.container.querySelector('.node-card__slots')!;
+
+        expect(single_mount.card.classList.contains('node-card--multi')).toBe(false);
+        expect(single_badge.textContent?.trim()).toBe('1→1');
+        expect(single_badge.classList.contains('is-multi')).toBe(false);
+    });
+
     it('uses a placeholder when there are no properties', () => {
         const { container } = mount({
             node: make_node('node', make_type({ required: [], optional: [] })),

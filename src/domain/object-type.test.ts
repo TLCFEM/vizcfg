@@ -105,6 +105,20 @@ describe('ObjectType roles and slots', () => {
             ).slot_summary,
         ).toBe('no inputs · 0–1 outputs');
     });
+
+    it('distinguishes single-slot and multi-slot capacities', () => {
+        const single = create_object_type(
+            make_schema({ inputs: { min: 1, max: 1 }, outputs: { min: 1, max: 1 } }),
+        );
+        const multi = create_object_type(
+            make_schema({ inputs: { min: 1, max: 2 }, outputs: { min: 0, max: 3 } }),
+        );
+
+        expect(single.is_multi_slot).toBe(false);
+        expect(single.slot_badge).toBe('1→1');
+        expect(multi.is_multi_slot).toBe(true);
+        expect(multi.slot_badge).toBe('2→3');
+    });
 });
 
 describe('ObjectType properties', () => {

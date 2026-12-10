@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import SettingsDialog from './SettingsDialog';
-import { create_canvas_settings } from '../domain/settings';
+import { THEME_STORAGE_KEY, create_canvas_settings } from '../domain/settings';
 import { create_schema_controller, type SchemaController } from '../domain/schema';
 import { create_pipeline_controller, type PipelineController } from '../domain/pipeline';
 
@@ -37,6 +37,7 @@ afterEach(() => {
     for (const dispose of disposers.splice(0)) {
         dispose();
     }
+    localStorage.removeItem(THEME_STORAGE_KEY);
     document.body.innerHTML = '';
 });
 
@@ -93,6 +94,30 @@ describe('SettingsDialog', () => {
         expect(dialog.textContent).toContain('Acyclic graph only');
         expect(dialog.textContent).toContain('24px grid');
         expect(switches()).toHaveLength(3);
+    });
+
+    it('switches between system, light, and dark themes', async () => {
+        const { container, settings } = mount();
+        const dialog = await open(container);
+
+        expect(dialog.textContent).toContain('Theme');
+        expect(dialog.textContent).toContain('Follow the system appearance');
+        expect(settings.theme()).toBe('system');
+        expect(button_with_text('System')?.getAttribute('aria-pressed')).toBe('true');
+
+        button_with_text('Light')!.click();
+        flush();
+
+        expect(settings.theme()).toBe('light');
+        expect(button_with_text('Light')?.getAttribute('aria-pressed')).toBe('true');
+        expect(button_with_text('System')?.getAttribute('aria-pressed')).toBe('false');
+
+        button_with_text('Dark')!.click();
+        flush();
+
+        expect(settings.theme()).toBe('dark');
+        expect(button_with_text('Dark')?.getAttribute('aria-pressed')).toBe('true');
+        expect(button_with_text('Light')?.getAttribute('aria-pressed')).toBe('false');
     });
 
     it('shows the current setting values and toggles snapping', async () => {

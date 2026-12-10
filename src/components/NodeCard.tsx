@@ -108,6 +108,7 @@ export default function NodeCard(props: NodeCardProps) {
                 'node-card',
                 {
                     'node-card--endpoint': node().is_builtin,
+                    'node-card--multi': node().object_type.is_multi_slot,
                     'is-selected': props.selected,
                     'is-link-source': props.link_source,
                     'is-invalid': issues().length > 0,
@@ -130,7 +131,18 @@ export default function NodeCard(props: NodeCardProps) {
                 <span class="node-card__icon">{node().object_type.icon}</span>
                 <div class="node-card__titles">
                     <span class="node-card__label">{node().label}</span>
-                    <span class="node-card__type">{node().object_type.name}</span>
+                    <div class="node-card__meta">
+                        <span class="node-card__type">{node().object_type.name}</span>
+                        <span
+                            class={[
+                                'node-card__slots',
+                                { 'is-multi': node().object_type.is_multi_slot },
+                            ]}
+                            title={node().object_type.slot_summary}
+                        >
+                            {node().object_type.slot_badge}
+                        </span>
+                    </div>
                 </div>
                 <Show when={!node().is_builtin && props.can_delete}>
                     <button

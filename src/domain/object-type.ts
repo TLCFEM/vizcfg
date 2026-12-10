@@ -171,6 +171,16 @@ export class ObjectType {
         return this.max_outputs > 0;
     }
 
+    /** True when either direction can carry more than one link. */
+    get is_multi_slot(): boolean {
+        return this.max_inputs > 1 || this.max_outputs > 1;
+    }
+
+    /** Compact slot capacity used by the palette and canvas badges. */
+    get slot_badge(): string {
+        return `${this.max_inputs}→${this.max_outputs}`;
+    }
+
     property(name: string): PropertyDefinition | undefined {
         return this.properties.find((property) => property.name === name);
     }

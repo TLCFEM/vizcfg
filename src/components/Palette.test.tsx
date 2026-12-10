@@ -58,6 +58,27 @@ describe('Palette', () => {
         expect(labels).toEqual(expected);
     });
 
+    it('marks single-slot and multi-slot objects with capacity badges', () => {
+        const container = mount();
+        const bodies = [...container.querySelectorAll<HTMLElement>('.palette-item__body')];
+        const find = (name: string) =>
+            bodies.find((body) => body.querySelector('.palette-item__text')?.textContent === name)!;
+        const map = object_type_registry.get('map')!;
+        const merge = object_type_registry.get('merge')!;
+        const map_body = find(map.name);
+        const merge_body = find(merge.name);
+        const map_badge = map_body.querySelector('.palette-item__slots')!;
+        const merge_badge = merge_body.querySelector('.palette-item__slots')!;
+
+        expect(map_badge.textContent?.trim()).toBe(map.slot_badge);
+        expect(map_badge.classList.contains('is-multi')).toBe(false);
+        expect(map_body.classList.contains('palette-item__body--multi')).toBe(false);
+
+        expect(merge_badge.textContent?.trim()).toBe(merge.slot_badge);
+        expect(merge_badge.classList.contains('is-multi')).toBe(true);
+        expect(merge_body.classList.contains('palette-item__body--multi')).toBe(true);
+    });
+
     it('starts a drag with the object type id', () => {
         const container = mount();
         const item = container.querySelector<HTMLElement>('.palette-item__body')!;

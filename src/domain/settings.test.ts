@@ -1,13 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
 import {
     GRID_SIZE,
+    THEME_STORAGE_KEY,
     create_canvas_settings,
     snap_center,
     snap_position,
     snap_value,
 } from './settings';
 import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './graph';
+
+afterEach(() => {
+    localStorage.removeItem(THEME_STORAGE_KEY);
+});
 
 describe('canvas settings', () => {
     it('defaults to curved links, no snapping, and acyclic graphs', () => {
@@ -16,6 +21,7 @@ describe('canvas settings', () => {
         expect(settings.snap_to_grid()).toBe(false);
         expect(settings.orthogonal_links()).toBe(false);
         expect(settings.acyclic_required()).toBe(true);
+        expect(settings.theme()).toBe('system');
     });
 
     it('stores the snap toggle reactively', () => {
@@ -52,6 +58,30 @@ describe('canvas settings', () => {
         settings.set_acyclic_required(true);
         flush();
         expect(settings.acyclic_required()).toBe(true);
+    });
+
+    it('stores the theme preference reactively and persists it', () => {
+        const settings = create_canvas_settings();
+
+        settings.set_theme('light');
+        flush();
+        expect(settings.theme()).toBe('light');
+        expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+
+        settings.set_theme('dark');
+        flush();
+        expect(settings.theme()).toBe('dark');
+        expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+
+        settings.set_theme('system');
+        flush();
+        expect(settings.theme()).toBe('system');
+    });
+
+    it('restores a stored theme preference', () => {
+        localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+
+        expect(create_canvas_settings().theme()).toBe('dark');
     });
 
     it('keeps the toggles independent of each other', () => {

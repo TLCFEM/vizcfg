@@ -12,7 +12,7 @@ interface PaletteNode {
     children?: PaletteNode[];
 }
 
-const categories = object_type_registry.categories();
+const groups = object_type_registry.role_groups();
 
 const collection = createTreeCollection<PaletteNode>({
     nodeToValue: (node) => node.value,
@@ -20,10 +20,10 @@ const collection = createTreeCollection<PaletteNode>({
     rootNode: {
         value: 'root',
         label: 'Object library',
-        children: categories.map((category) => ({
-            value: `category:${category.name}`,
-            label: category.name,
-            children: category.types.map((object_type) => ({
+        children: groups.map((group) => ({
+            value: `role:${group.role}`,
+            label: group.label,
+            children: group.types.map((object_type) => ({
                 value: `type:${object_type.id}`,
                 label: object_type.name,
                 type_id: object_type.id,
@@ -34,7 +34,7 @@ const collection = createTreeCollection<PaletteNode>({
     },
 });
 
-const default_expanded_values = categories.map((category) => `category:${category.name}`);
+const default_expanded_values = groups.map((group) => `role:${group.role}`);
 
 interface PaletteNodeProps {
     node: PaletteNode;
@@ -102,7 +102,7 @@ export default function Palette() {
             <div class="palette__header">
                 <div>
                     <h2>Object library</h2>
-                    <p>Drag an object onto the canvas</p>
+                    <p>{object_type_registry.schema_name}</p>
                 </div>
                 <span class="palette__count">{object_type_registry.palette_types().length}</span>
             </div>
@@ -122,7 +122,7 @@ export default function Palette() {
 
             <div class="palette__footer">
                 <span class="palette__dot" />
-                Links snap to the nearest compatible objects
+                Links snap to the nearest object with a free slot
             </div>
         </aside>
     );

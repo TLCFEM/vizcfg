@@ -52,6 +52,24 @@ export function validate_connection(
     if (edges.some((edge) => edge.from === from_id && edge.to === to_id)) {
         return { ok: false, reason: 'These objects are already linked.' };
     }
+    const output_links = edges.filter((edge) => edge.from === from_id).length;
+    if (output_links >= from_node.object_type.max_outputs) {
+        return {
+            ok: false,
+            reason: `${from_node.label} already uses all ${from_node.object_type.max_outputs} output slot${
+                from_node.object_type.max_outputs === 1 ? '' : 's'
+            }.`,
+        };
+    }
+    const input_links = edges.filter((edge) => edge.to === to_id).length;
+    if (input_links >= to_node.object_type.max_inputs) {
+        return {
+            ok: false,
+            reason: `${to_node.label} already uses all ${to_node.object_type.max_inputs} input slot${
+                to_node.object_type.max_inputs === 1 ? '' : 's'
+            }.`,
+        };
+    }
     if (path_exists(edges, from_id, to_id)) {
         return { ok: false, reason: 'These objects are already connected through the graph.' };
     }
@@ -76,6 +94,14 @@ export function output_port(node: PipelineNode): Point {
  */
 export function port_slot(index: number, count: number): number {
     return (index + 1) / (count + 1);
+}
+
+/**
+ * An edge always shows its linked dots, but the schema declares how many slots
+ * exist in total. Links and empty dots share the same positions.
+ */
+export function endpoint_slot_count(linked: number, capacity: number): number {
+    return Math.max(linked, capacity);
 }
 
 export function input_port_at(node: PipelineNode, slot: number): Point {
@@ -159,8 +185,10 @@ export function resolve_edge_ports(edges: Edge[], nodes: PipelineNode[]): Map<st
 
         const outgoing = outgoing_edges.get(edge.from) ?? [];
         const incoming = incoming_edges.get(edge.to) ?? [];
-        const from_slot = port_slot(outgoing.indexOf(edge), outgoing.length);
-        const to_slot = port_slot(incoming.indexOf(edge), incoming.length);
+        const from_slots = endpoint_slot_count(outgoing.length, from_node.object_type.max_outputs);
+        const to_slots = endpoint_slot_count(incoming.length, to_node.object_type.max_inputs);
+        const from_slot = port_slot(outgoing.indexOf(edge), from_slots);
+        const to_slot = port_slot(incoming.indexOf(edge), to_slots);
 
         ports.set(edge.id, {
             from: output_port_at(from_node, from_slot),
@@ -355,8 +383,16 @@ export function auto_connect(
     const new_input = input_port(new_node);
     const new_output = output_port(new_node);
 
+    const outgoing_count = (id: string): number => edges.filter((edge) => edge.from === id).length;
+    const incoming_count = (id: string): number => edges.filter((edge) => edge.to === id).length;
+
     const upstream_candidates = nodes
-        .filter((node) => node.id !== new_node.id && node.accepts_output)
+        .filter(
+            (node) =>
+                node.id !== new_node.id &&
+                node.accepts_output &&
+                outgoing_count(node.id) < node.object_type.max_outputs,
+        )
         .map((node) => ({
             node,
             distance: distance(output_port(node), new_input),
@@ -378,12 +414,28 @@ export function auto_connect(
         ? upstream_candidates.find((candidate) => candidate.distance <= snap_radius)?.node
         : undefined;
 
+    /**
+     * Inserting between an upstream and downstream pair frees the direct link,
+     * so that slot can count as available when the new object replaces it.
+     */
+    const has_free_input = (node: PipelineNode): boolean => {
+        const replaces_direct_link = Boolean(
+            nearest_upstream &&
+            edges.some((edge) => edge.from === nearest_upstream.id && edge.to === node.id),
+        );
+        const effective_links = incoming_count(node.id) - (replaces_direct_link ? 1 : 0);
+        return effective_links < node.object_type.max_inputs;
+    };
+
     const downstream = new_node.accepts_output
         ? downstream_candidates.find((candidate) => {
               if (candidate.distance > snap_radius) {
                   return false;
               }
               if (nearest_upstream && candidate.node.id === nearest_upstream.id) {
+                  return false;
+              }
+              if (!has_free_input(candidate.node)) {
                   return false;
               }
               return (

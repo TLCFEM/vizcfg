@@ -1,5 +1,5 @@
 import { createMemo, createSignal } from 'solid-js';
-import { object_type_registry, type ObjectTypeRegistry } from './object-type';
+import { object_type_registry, type ObjectTypeRegistry, type PropertyIssue } from './object-type';
 import { PipelineNode, type NodePosition } from './node';
 import {
     auto_connect,
@@ -16,6 +16,11 @@ import {
 import { generate_config, type PipelineConfig } from './config';
 import { tidy_layout } from './layout';
 
+export interface LinkCount {
+    input: number;
+    output: number;
+}
+
 export interface PipelineController {
     nodes: () => PipelineNode[];
     edges: () => Edge[];
@@ -23,6 +28,9 @@ export interface PipelineController {
     selected_node: () => PipelineNode | undefined;
     pipeline_name: () => string;
     stats: () => { nodes: number; links: number; invalid: number };
+    link_counts: () => Map<string, LinkCount>;
+    invalid_node_ids: () => Set<string>;
+    node_issues: (id: string) => PropertyIssue[];
     node_by_id: (id: string) => PipelineNode | undefined;
     select_node: (id: string | null) => void;
     set_pipeline_name: (name: string) => void;
@@ -52,12 +60,48 @@ export function create_pipeline_controller(
         return id ? node_by_id(id) : undefined;
     });
 
+    const link_counts = createMemo(() => {
+        const counts = new Map<string, LinkCount>();
+        for (const node of nodes()) {
+            counts.set(node.id, { input: 0, output: 0 });
+        }
+        for (const edge of edges()) {
+            const from = counts.get(edge.from);
+            if (from) {
+                from.output += 1;
+            }
+            const to = counts.get(edge.to);
+            if (to) {
+                to.input += 1;
+            }
+        }
+        return counts;
+    });
+
+    function node_issues(id: string): PropertyIssue[] {
+        const node = node_by_id(id);
+        if (!node) {
+            return [];
+        }
+        const counts = link_counts().get(id) ?? { input: 0, output: 0 };
+        return node.issues_for_links(counts.input, counts.output);
+    }
+
+    const invalid_node_ids = createMemo(
+        () =>
+            new Set(
+                nodes()
+                    .filter((node) => !node.is_builtin && node_issues(node.id).length > 0)
+                    .map((node) => node.id),
+            ),
+    );
+
     const stats = createMemo(() => {
         const current_nodes = nodes();
         return {
             nodes: current_nodes.filter((node) => !node.is_builtin).length,
             links: edges().length,
-            invalid: current_nodes.filter((node) => !node.is_builtin && !node.is_valid).length,
+            invalid: invalid_node_ids().size,
         };
     });
 
@@ -182,6 +226,9 @@ export function create_pipeline_controller(
         selected_node,
         pipeline_name,
         stats,
+        link_counts,
+        invalid_node_ids,
+        node_issues,
         node_by_id,
         select_node,
         set_pipeline_name,

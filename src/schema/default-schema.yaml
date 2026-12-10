@@ -1,0 +1,434 @@
+# Default pipeline object schema.
+#
+# Every entry is turned into a palette object at load time. There is no `role`
+# field: an object with inputs.max = 0 is a source, one with outputs.max = 0 is
+# a sink, and everything else is a transform.
+#
+# Slot ranges are inclusive. `min` is the number of links required before the
+# object counts as valid; `max` is the number of links the object can accept.
+# Fields live in `required` or `optional`; each field needs a `name` and a
+# `type` (string, text, number, boolean, select, json or password).
+version: 1
+name: Default pipeline schema
+objects:
+    - type: http-source
+      name: HTTP Source
+      description: Fetch a document over HTTP and emit it as the pipeline payload.
+      icon: ⇣
+      color: '#38bdf8'
+      inputs:
+          min: 0
+          max: 0
+      outputs:
+          min: 0
+          max: 1
+      required:
+          - name: url
+            label: URL
+            type: string
+            default: 'https://api.example.com/items'
+            placeholder: 'https://api.example.com/items'
+            description: Absolute endpoint that returns the input payload.
+          - name: method
+            label: Method
+            type: select
+            default: GET
+            options: [GET, POST]
+      optional:
+          - name: headers
+            label: Headers
+            type: json
+            default: '{}'
+            description: JSON object of additional request headers.
+          - name: timeout_ms
+            label: Timeout
+            type: number
+            default: 5000
+            min: 100
+            max: 120000
+            description: Request timeout in milliseconds.
+
+    - type: file-source
+      name: File Source
+      description: Read a local or mounted file and emit its contents.
+      icon: ▤
+      color: '#10b981'
+      inputs:
+          min: 0
+          max: 0
+      outputs:
+          min: 0
+          max: 1
+      required:
+          - name: path
+            label: Path
+            type: string
+            default: './data/input.json'
+            placeholder: './data/input.json'
+          - name: format
+            label: Format
+            type: select
+            default: json
+            options: [json, csv, yaml]
+      optional:
+          - name: encoding
+            label: Encoding
+            type: select
+            default: utf-8
+            options: [utf-8, ascii, latin1]
+
+    - type: webhook-source
+      name: Webhook Source
+      description: Expose a webhook endpoint that starts the pipeline.
+      icon: ⚡
+      color: '#8b5cf6'
+      inputs:
+          min: 0
+          max: 0
+      outputs:
+          min: 0
+          max: 1
+      required:
+          - name: path
+            label: Route
+            type: string
+            default: '/hooks/ingest'
+          - name: method
+            label: Method
+            type: select
+            default: POST
+            options: [POST, PUT, PATCH]
+      optional:
+          - name: secret
+            label: Signing secret
+            type: password
+            default: ''
+          - name: body_limit_kb
+            label: Body limit
+            type: number
+            default: 1024
+            min: 1
+            max: 10240
+
+    - type: database-source
+      name: Database Source
+      description: Query a database and stream the matching rows.
+      icon: ▦
+      color: '#0ea5e9'
+      inputs:
+          min: 0
+          max: 0
+      outputs:
+          min: 0
+          max: 1
+      required:
+          - name: connection
+            label: Connection string
+            type: password
+            default: ''
+            description: Credentials are stored as text placeholders in this draft.
+          - name: query
+            label: Query
+            type: text
+            default: 'select * from items'
+      optional:
+          - name: batch_size
+            label: Batch size
+            type: number
+            default: 500
+            min: 1
+            max: 10000
+          - name: ssl
+            label: Use SSL
+            type: boolean
+            default: true
+
+    - type: map
+      name: Map Fields
+      description: Reshape records with a mapping expression.
+      icon: ⇄
+      color: '#f97316'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: expression
+            label: Mapping expression
+            type: text
+            default: '({ id: item.id, name: item.title })'
+            description: Expression that returns the output record.
+      optional:
+          - name: drop_unmapped
+            label: Drop unmapped fields
+            type: boolean
+            default: true
+          - name: output_schema
+            label: Output schema
+            type: json
+            default: '{}'
+
+    - type: filter
+      name: Filter
+      description: Keep only records that match an expression.
+      icon: ƒ
+      color: '#f59e0b'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: expression
+            label: Predicate
+            type: string
+            default: 'item.status === "active"'
+            placeholder: 'item.status === "active"'
+            description: JavaScript expression evaluated per record.
+      optional:
+          - name: description
+            label: Description
+            type: string
+            default: ''
+
+    - type: aggregate
+      name: Aggregate
+      description: Reduce a window of records to a single value.
+      icon: Σ
+      color: '#eab308'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: operation
+            label: Operation
+            type: select
+            default: sum
+            options: [sum, count, avg, min, max]
+          - name: field
+            label: Field
+            type: string
+            default: amount
+      optional:
+          - name: window_ms
+            label: Window
+            type: number
+            default: 60000
+            min: 1000
+            max: 86400000
+            description: Tumbling window size in milliseconds.
+
+    - type: join
+      name: Join Streams
+      description: Join two upstream feeds into one stream.
+      icon: ⋈
+      color: '#8b5cf6'
+      inputs:
+          min: 2
+          max: 2
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: strategy
+            label: Strategy
+            type: select
+            default: inner
+            options: [inner, left, right]
+          - name: key
+            label: Join key
+            type: string
+            default: id
+      optional:
+          - name: window_ms
+            label: Join window
+            type: number
+            default: 30000
+            min: 0
+            max: 86400000
+
+    - type: merge
+      name: Merge Streams
+      description: Interleave two to three upstream streams.
+      icon: ⧺
+      color: '#a78bfa'
+      inputs:
+          min: 2
+          max: 3
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: mode
+            label: Mode
+            type: select
+            default: interleave
+            options: [interleave, sequence]
+      optional:
+          - name: buffer_size
+            label: Buffer size
+            type: number
+            default: 100
+            min: 1
+            max: 10000
+
+    - type: split
+      name: Split Stream
+      description: Duplicate or route records to up to two outputs.
+      icon: ⑂
+      color: '#22d3ee'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 2
+      required:
+          - name: strategy
+            label: Strategy
+            type: select
+            default: duplicate
+            options: [duplicate, round_robin, hash]
+      optional:
+          - name: key
+            label: Routing key
+            type: string
+            default: ''
+            description: Used when the strategy is hash.
+
+    - type: delay
+      name: Delay
+      description: Pause each record for a fixed duration.
+      icon: ◷
+      color: '#a3e635'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: duration_ms
+            label: Duration
+            type: number
+            default: 500
+            min: 0
+            max: 3600000
+      optional:
+          - name: jitter
+            label: Add jitter
+            type: boolean
+            default: false
+
+    - type: javascript-transform
+      name: JavaScript Transform
+      description: Transform records with a function body.
+      icon: λ
+      color: '#e879f9'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: code
+            label: Function body
+            type: text
+            default: 'return item;'
+            description: Body of a function that receives `item` and returns the next value.
+      optional:
+          - name: timeout_ms
+            label: Timeout
+            type: number
+            default: 1000
+            min: 10
+            max: 60000
+
+    - type: console-sink
+      name: Console Sink
+      description: Print records to standard output for debugging.
+      icon: ▣
+      color: '#fda4af'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: prefix
+            label: Prefix
+            type: string
+            default: '[pipeline]'
+      optional:
+          - name: pretty
+            label: Pretty print
+            type: boolean
+            default: true
+
+    - type: file-sink
+      name: File Sink
+      description: Write every processed record to a file.
+      icon: ▥
+      color: '#f43f5e'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: path
+            label: Path
+            type: string
+            default: './data/output.json'
+          - name: format
+            label: Format
+            type: select
+            default: json
+            options: [json, ndjson, yaml]
+      optional:
+          - name: append
+            label: Append
+            type: boolean
+            default: false
+
+    - type: http-sink
+      name: HTTP Sink
+      description: Send processed records to an HTTP endpoint.
+      icon: ⇡
+      color: '#ec4899'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: url
+            label: URL
+            type: string
+            default: 'https://api.example.com/ingest'
+          - name: method
+            label: Method
+            type: select
+            default: POST
+            options: [POST, PUT, PATCH]
+      optional:
+          - name: headers
+            label: Headers
+            type: json
+            default: '{"content-type":"application/json"}'
+          - name: retries
+            label: Retries
+            type: number
+            default: 3
+            min: 0
+            max: 10

@@ -1,14 +1,29 @@
 import { parse as parse_yaml } from 'yaml';
 
+/**
+ * The role is derived from the slot counts: an object without input slots is
+ * a source, an object without output slots is a sink, and everything in
+ * between is a transform. Schemas therefore never declare a role.
+ */
 export type ObjectRole = 'source' | 'transform' | 'sink';
 
 export type PropertyType =
     'string' | 'text' | 'number' | 'boolean' | 'select' | 'json' | 'password';
 
+const PROPERTY_TYPES: readonly PropertyType[] = [
+    'string',
+    'text',
+    'number',
+    'boolean',
+    'select',
+    'json',
+    'password',
+];
+
 export interface PropertyDefinition {
-    key: string;
-    label: string;
+    name: string;
     type: PropertyType;
+    label?: string;
     required?: boolean;
     default?: unknown;
     description?: string;
@@ -19,17 +34,31 @@ export interface PropertyDefinition {
     step?: number;
 }
 
+/** Inclusive slot capacity. Missing bounds default to 0 and 1. */
+export interface SlotRange {
+    min?: number;
+    max?: number;
+}
+
 export interface ObjectTypeSchema {
-    id: string;
+    /** Unique machine name used by links and exported configuration. */
+    type: string;
     name: string;
-    role: ObjectRole;
-    category: string;
+    description: string;
     icon?: string;
     color?: string;
-    description?: string;
-    extends?: string;
+    inputs: SlotRange;
+    outputs: SlotRange;
+    required?: PropertyDefinition[];
+    optional?: PropertyDefinition[];
     builtin?: boolean;
-    properties?: PropertyDefinition[];
+}
+
+/** A schema document as loaded from YAML or JSON. */
+export interface PipelineSchema {
+    version?: number;
+    name?: string;
+    objects?: ObjectTypeSchema[];
 }
 
 export interface PropertyIssue {
@@ -37,63 +66,126 @@ export interface PropertyIssue {
     message: string;
 }
 
+export interface SlotBounds {
+    min: number;
+    max: number;
+}
+
+export interface RoleGroup {
+    role: ObjectRole;
+    label: string;
+    types: ObjectType[];
+}
+
 const DEFAULT_COLOR = '#7dd3fc';
 const DEFAULT_ICON = '◆';
+const DEFAULT_SLOT_MAX = 1;
+
+const ROLE_LABELS: Record<ObjectRole, string> = {
+    source: 'Sources',
+    transform: 'Transforms',
+    sink: 'Sinks',
+};
+
+const ROLE_ORDER: readonly ObjectRole[] = ['source', 'transform', 'sink'];
+
+function normalize_slots(slots: SlotRange | number | undefined): SlotBounds {
+    if (typeof slots === 'number') {
+        return { min: 0, max: Math.max(0, Math.trunc(slots)) };
+    }
+
+    return {
+        min: Math.max(0, Math.trunc(slots?.min ?? 0)),
+        max: Math.max(0, Math.trunc(slots?.max ?? DEFAULT_SLOT_MAX)),
+    };
+}
+
+function normalize_properties(
+    definitions: PropertyDefinition[] | undefined,
+    required: boolean,
+): PropertyDefinition[] {
+    return (definitions ?? []).map((definition) =>
+        Object.freeze({
+            ...definition,
+            label: definition.label ?? definition.name,
+            required,
+        }),
+    );
+}
 
 /**
- * Base class for every object type. Concrete subclasses describe the port
- * behaviour of a role; definitions themselves stay data-driven.
+ * A dynamically constructed object type. Every instance shares the same
+ * class; behaviour is described entirely by the schema: slot ranges decide
+ * the role, and the required/optional field lists drive the inspector and
+ * the generated configuration.
  */
-export abstract class ObjectType {
+export class ObjectType {
     readonly id: string;
     readonly name: string;
-    readonly role: ObjectRole;
-    readonly category: string;
+    readonly description: string;
     readonly icon: string;
     readonly color: string;
-    readonly description: string;
+    readonly min_inputs: number;
+    readonly max_inputs: number;
+    readonly min_outputs: number;
+    readonly max_outputs: number;
+    readonly required_properties: readonly PropertyDefinition[];
+    readonly optional_properties: readonly PropertyDefinition[];
     readonly properties: readonly PropertyDefinition[];
     readonly is_builtin: boolean;
 
     constructor(schema: ObjectTypeSchema) {
-        this.id = schema.id;
+        const inputs = normalize_slots(schema.inputs);
+        const outputs = normalize_slots(schema.outputs);
+
+        this.id = schema.type;
         this.name = schema.name;
-        this.role = schema.role;
-        this.category = schema.category;
+        this.description = schema.description;
         this.icon = schema.icon ?? DEFAULT_ICON;
         this.color = schema.color ?? DEFAULT_COLOR;
-        this.description = schema.description ?? '';
-        this.properties = Object.freeze(
-            (schema.properties ?? []).map((property) => Object.freeze({ ...property })),
-        );
+        this.min_inputs = inputs.min;
+        this.max_inputs = inputs.max;
+        this.min_outputs = outputs.min;
+        this.max_outputs = outputs.max;
+        this.required_properties = Object.freeze(normalize_properties(schema.required, true));
+        this.optional_properties = Object.freeze(normalize_properties(schema.optional, false));
+        this.properties = Object.freeze([...this.required_properties, ...this.optional_properties]);
         this.is_builtin = schema.builtin ?? false;
     }
 
-    abstract get accepts_input(): boolean;
-
-    abstract get accepts_output(): boolean;
-
-    get required_properties(): PropertyDefinition[] {
-        return this.properties.filter((property) => property.required);
+    get role(): ObjectRole {
+        if (this.max_inputs === 0) {
+            return 'source';
+        }
+        if (this.max_outputs === 0) {
+            return 'sink';
+        }
+        return 'transform';
     }
 
-    get optional_properties(): PropertyDefinition[] {
-        return this.properties.filter((property) => !property.required);
+    get accepts_input(): boolean {
+        return this.max_inputs > 0;
     }
 
-    property(key: string): PropertyDefinition | undefined {
-        return this.properties.find((property) => property.key === key);
+    get accepts_output(): boolean {
+        return this.max_outputs > 0;
+    }
+
+    property(name: string): PropertyDefinition | undefined {
+        return this.properties.find((property) => property.name === name);
     }
 
     create_default_properties(): Record<string, unknown> {
         const values: Record<string, unknown> = {};
+
         for (const property of this.properties) {
             if (property.default !== undefined) {
-                values[property.key] = property.default;
+                values[property.name] = property.default;
             } else if (property.required) {
-                values[property.key] = empty_value_for(property.type);
+                values[property.name] = empty_value_for(property.type);
             }
         }
+
         return values;
     }
 
@@ -117,11 +209,11 @@ export abstract class ObjectType {
         const issues: PropertyIssue[] = [];
 
         for (const property of this.properties) {
-            const value = values[property.key];
+            const value = values[property.name];
             const is_empty = value === undefined || value === null || value === '';
 
             if (property.required && is_empty) {
-                issues.push({ key: property.key, message: `${property.label} is required.` });
+                issues.push({ key: property.name, message: `${property.label} is required.` });
                 continue;
             }
 
@@ -132,18 +224,18 @@ export abstract class ObjectType {
             if (property.type === 'number') {
                 const number_value = Number(value);
                 if (!Number.isFinite(number_value)) {
-                    issues.push({ key: property.key, message: 'Enter a valid number.' });
+                    issues.push({ key: property.name, message: 'Enter a valid number.' });
                     continue;
                 }
                 if (property.min !== undefined && number_value < property.min) {
                     issues.push({
-                        key: property.key,
+                        key: property.name,
                         message: `Must be at least ${property.min}.`,
                     });
                 }
                 if (property.max !== undefined && number_value > property.max) {
                     issues.push({
-                        key: property.key,
+                        key: property.name,
                         message: `Must be at most ${property.max}.`,
                     });
                 }
@@ -153,14 +245,14 @@ export abstract class ObjectType {
                 try {
                     JSON.parse(String(value));
                 } catch {
-                    issues.push({ key: property.key, message: 'Enter valid JSON.' });
+                    issues.push({ key: property.name, message: 'Enter valid JSON.' });
                 }
             }
 
             if (property.type === 'select' && property.options?.length) {
                 if (!property.options.includes(String(value))) {
                     issues.push({
-                        key: property.key,
+                        key: property.name,
                         message: `Choose one of: ${property.options.join(', ')}.`,
                     });
                 }
@@ -169,36 +261,61 @@ export abstract class ObjectType {
 
         return issues;
     }
+
+    /** Compare the connected link counts with the declared slot range. */
+    validate_ports(input_links: number, output_links: number): PropertyIssue[] {
+        return [
+            ...slot_issues('inputs', 'input', input_links, {
+                min: this.min_inputs,
+                max: this.max_inputs,
+            }),
+            ...slot_issues('outputs', 'output', output_links, {
+                min: this.min_outputs,
+                max: this.max_outputs,
+            }),
+        ];
+    }
+
+    /** Human-readable capacity used by the inspector and palette tooltips. */
+    get slot_summary(): string {
+        const input = describe_slots('input', this.min_inputs, this.max_inputs);
+        const output = describe_slots('output', this.min_outputs, this.max_outputs);
+        return `${input} · ${output}`;
+    }
 }
 
-export class SourceObjectType extends ObjectType {
-    get accepts_input(): boolean {
-        return false;
+function slot_issues(
+    key: 'inputs' | 'outputs',
+    noun: 'input' | 'output',
+    count: number,
+    bounds: SlotBounds,
+): PropertyIssue[] {
+    const issues: PropertyIssue[] = [];
+
+    if (count < bounds.min) {
+        issues.push({
+            key,
+            message: `Needs at least ${bounds.min} ${noun} ${bounds.min === 1 ? 'link' : 'links'} (has ${count}).`,
+        });
+    }
+    if (count > bounds.max) {
+        issues.push({
+            key,
+            message: `Allows at most ${bounds.max} ${noun} ${bounds.max === 1 ? 'link' : 'links'} (has ${count}).`,
+        });
     }
 
-    get accepts_output(): boolean {
-        return true;
-    }
+    return issues;
 }
 
-export class TransformObjectType extends ObjectType {
-    get accepts_input(): boolean {
-        return true;
+function describe_slots(noun: 'input' | 'output', min: number, max: number): string {
+    if (min === 0 && max === 0) {
+        return `no ${noun}s`;
     }
-
-    get accepts_output(): boolean {
-        return true;
+    if (min === max) {
+        return `${min} ${noun}${min === 1 ? '' : 's'}`;
     }
-}
-
-export class SinkObjectType extends ObjectType {
-    get accepts_input(): boolean {
-        return true;
-    }
-
-    get accepts_output(): boolean {
-        return false;
-    }
+    return `${min}–${max} ${noun}s`;
 }
 
 function empty_value_for(property_type: PropertyType): unknown {
@@ -213,31 +330,27 @@ function empty_value_for(property_type: PropertyType): unknown {
 }
 
 export function create_object_type(schema: ObjectTypeSchema): ObjectType {
-    switch (schema.role) {
-        case 'source':
-            return new SourceObjectType(schema);
-        case 'sink':
-            return new SinkObjectType(schema);
-        case 'transform':
-            return new TransformObjectType(schema);
-        default:
-            throw new Error(`Unknown object role "${String(schema.role)}" in "${schema.id}".`);
-    }
+    return new ObjectType(schema);
 }
 
 export class ObjectTypeRegistry {
+    readonly schema_name: string;
+    readonly schema_version: number;
     private types_by_id = new Map<string, ObjectType>();
 
-    constructor(schemas: ObjectTypeSchema[]) {
-        for (const schema of resolve_inheritance(schemas)) {
-            this.register(schema);
+    constructor(schema: PipelineSchema = {}, builtins: ObjectTypeSchema[] = BUILTIN_SCHEMAS) {
+        this.schema_name = schema.name ?? 'Pipeline schema';
+        this.schema_version = schema.version ?? 1;
+
+        for (const object_schema of [...(schema.objects ?? []), ...builtins]) {
+            this.register(object_schema);
         }
     }
 
     register(schema: ObjectTypeSchema): ObjectType {
         validate_schema(schema);
-        if (this.types_by_id.has(schema.id)) {
-            throw new Error(`Duplicate object type id "${schema.id}".`);
+        if (this.types_by_id.has(schema.type)) {
+            throw new Error(`Duplicate object type "${schema.type}".`);
         }
         const object_type = create_object_type(schema);
         this.types_by_id.set(object_type.id, object_type);
@@ -264,101 +377,113 @@ export class ObjectTypeRegistry {
         return this.all().filter((object_type) => !object_type.is_builtin);
     }
 
-    categories(): Array<{ name: string; types: ObjectType[] }> {
-        const grouped = new Map<string, ObjectType[]>();
+    /** Palette groups are derived from the slot classification, not declared. */
+    role_groups(): RoleGroup[] {
+        const types = this.palette_types();
 
-        for (const object_type of this.palette_types()) {
-            const types = grouped.get(object_type.category) ?? [];
-            types.push(object_type);
-            grouped.set(object_type.category, types);
-        }
-
-        return [...grouped.entries()]
-            .sort(([left], [right]) => left.localeCompare(right))
-            .map(([name, types]) => ({
-                name,
-                types: types.sort((left, right) => left.name.localeCompare(right.name)),
-            }));
+        return ROLE_ORDER.map((role) => ({
+            role,
+            label: ROLE_LABELS[role],
+            types: types
+                .filter((object_type) => object_type.role === role)
+                .sort((left, right) => left.name.localeCompare(right.name)),
+        })).filter((group) => group.types.length > 0);
     }
 }
 
 function validate_schema(schema: ObjectTypeSchema): void {
-    if (!schema.id || !schema.name || !schema.role || !schema.category) {
-        throw new Error('Object types require id, name, role and category.');
+    if (!schema.type || !schema.name) {
+        throw new Error('Object definitions require a type and a name.');
+    }
+    if (!schema.description || !schema.description.trim()) {
+        throw new Error(`Object type "${schema.type}" must declare a description.`);
+    }
+    if (schema.inputs === undefined || schema.outputs === undefined) {
+        throw new Error(`Object type "${schema.type}" must declare inputs and outputs.`);
     }
 
-    const property_keys = new Set<string>();
-    for (const property of schema.properties ?? []) {
-        if (!property.key || !property.label || !property.type) {
-            throw new Error(`Invalid property in object type "${schema.id}".`);
+    const inputs = normalize_slots(schema.inputs);
+    const outputs = normalize_slots(schema.outputs);
+
+    if (inputs.min > inputs.max) {
+        throw new Error(`Object type "${schema.type}" has inputs.min greater than inputs.max.`);
+    }
+    if (outputs.min > outputs.max) {
+        throw new Error(`Object type "${schema.type}" has outputs.min greater than outputs.max.`);
+    }
+    if (inputs.max === 0 && outputs.max === 0) {
+        throw new Error(`Object type "${schema.type}" must expose an input or an output slot.`);
+    }
+
+    const property_names = new Set<string>();
+
+    for (const [definitions, list_name] of [
+        [schema.required, 'required'],
+        [schema.optional, 'optional'],
+    ] as const) {
+        for (const property of definitions ?? []) {
+            if (!property.name || !property.type) {
+                throw new Error(
+                    `Invalid ${list_name} field in object type "${schema.type}": name and type are required.`,
+                );
+            }
+            if (!PROPERTY_TYPES.includes(property.type)) {
+                throw new Error(
+                    `Unknown field type "${String(property.type)}" in object type "${schema.type}".`,
+                );
+            }
+            if (property_names.has(property.name)) {
+                throw new Error(
+                    `Duplicate field "${property.name}" in object type "${schema.type}".`,
+                );
+            }
+            property_names.add(property.name);
         }
-        if (property_keys.has(property.key)) {
-            throw new Error(`Duplicate property "${property.key}" in object type "${schema.id}".`);
-        }
-        property_keys.add(property.key);
     }
 }
 
-function resolve_inheritance(schemas: ObjectTypeSchema[]): ObjectTypeSchema[] {
-    const schemas_by_id = new Map(schemas.map((schema) => [schema.id, schema]));
-    const resolved_by_id = new Map<string, ObjectTypeSchema>();
+/**
+ * Object definitions live in YAML/JSON schema files under src/schema. Every
+ * file contributes an `objects` array; the default schema is loaded eagerly.
+ */
+export function load_pipeline_schema(): PipelineSchema {
+    const modules = import.meta.glob('../schema/*.{yaml,yml,json}', {
+        eager: true,
+        query: '?raw',
+        import: 'default',
+    }) as Record<string, string>;
 
-    const resolve_one = (schema: ObjectTypeSchema, stack: string[]): ObjectTypeSchema => {
-        const cached = resolved_by_id.get(schema.id);
-        if (cached) {
-            return cached;
-        }
-
-        if (stack.includes(schema.id)) {
-            throw new Error(
-                `Circular object type inheritance: ${[...stack, schema.id].join(' -> ')}`,
-            );
-        }
-
-        if (!schema.extends) {
-            const resolved = { ...schema };
-            resolved_by_id.set(schema.id, resolved);
-            return resolved;
-        }
-
-        const parent = schemas_by_id.get(schema.extends);
-        if (!parent) {
-            throw new Error(`Object type "${schema.id}" extends unknown type "${schema.extends}".`);
-        }
-
-        const resolved_parent = resolve_one(parent, [...stack, schema.id]);
-        const merged_properties = merge_properties(
-            resolved_parent.properties ?? [],
-            schema.properties ?? [],
-        );
-
-        const resolved: ObjectTypeSchema = {
-            ...resolved_parent,
-            ...schema,
-            properties: merged_properties,
-        };
-        resolved_by_id.set(schema.id, resolved);
-        return resolved;
-    };
-
-    return schemas.map((schema) => resolve_one(schema, []));
-}
-
-function merge_properties(
-    parent_properties: PropertyDefinition[],
-    child_properties: PropertyDefinition[],
-): PropertyDefinition[] {
-    const merged = new Map<string, PropertyDefinition>();
-
-    for (const property of parent_properties) {
-        merged.set(property.key, property);
-    }
-    for (const property of child_properties) {
-        const parent_property = merged.get(property.key);
-        merged.set(property.key, { ...parent_property, ...property });
+    const paths = Object.keys(modules).sort();
+    if (paths.length === 0) {
+        throw new Error('No pipeline schema found under src/schema.');
     }
 
-    return [...merged.values()];
+    const objects: ObjectTypeSchema[] = [];
+    let name: string | undefined;
+    let version: number | undefined;
+
+    for (const path of paths) {
+        const source = modules[path];
+        let parsed: PipelineSchema;
+
+        try {
+            parsed = path.endsWith('.json')
+                ? (JSON.parse(source) as PipelineSchema)
+                : (parse_yaml(source) as PipelineSchema);
+        } catch (error) {
+            throw new Error(`Could not parse pipeline schema ${path}: ${String(error)}`);
+        }
+
+        if (!parsed || !Array.isArray(parsed.objects)) {
+            throw new Error(`Pipeline schema ${path} must define an "objects" array.`);
+        }
+
+        name ??= parsed.name;
+        version ??= parsed.version;
+        objects.push(...parsed.objects);
+    }
+
+    return { name, version, objects };
 }
 
 export const BUILTIN_SOURCE_ID = 'builtin.source';
@@ -366,57 +491,26 @@ export const BUILTIN_SINK_ID = 'builtin.sink';
 
 export const BUILTIN_SCHEMAS: ObjectTypeSchema[] = [
     {
-        id: BUILTIN_SOURCE_ID,
+        type: BUILTIN_SOURCE_ID,
         name: 'Source',
-        role: 'source',
-        category: 'Built-in',
+        description: 'The pipeline entry point.',
         icon: '▶',
         color: '#22d3ee',
-        description: 'The pipeline entry point.',
+        inputs: { min: 0, max: 0 },
+        outputs: { min: 0, max: 1 },
         builtin: true,
     },
     {
-        id: BUILTIN_SINK_ID,
+        type: BUILTIN_SINK_ID,
         name: 'Sink',
-        role: 'sink',
-        category: 'Built-in',
+        description: 'The pipeline exit point.',
         icon: '■',
         color: '#fb7185',
-        description: 'The pipeline exit point.',
+        inputs: { min: 0, max: 1 },
+        outputs: { min: 0, max: 0 },
         builtin: true,
     },
 ];
 
-/**
- * Object definitions are plain YAML/JSON modules. Vite inlines them at build
- * time through a raw glob, so adding a file is enough to add a palette entry.
- */
-export function load_object_type_registry(): ObjectTypeRegistry {
-    const modules = import.meta.glob('../object-types/**/*.{yaml,yml,json}', {
-        eager: true,
-        query: '?raw',
-        import: 'default',
-    }) as Record<string, string>;
-
-    const schemas: ObjectTypeSchema[] = [];
-    const sorted_paths = Object.keys(modules).sort();
-
-    for (const path of sorted_paths) {
-        const source = modules[path];
-        let schema: ObjectTypeSchema;
-
-        try {
-            schema = path.endsWith('.json')
-                ? (JSON.parse(source) as ObjectTypeSchema)
-                : (parse_yaml(source) as ObjectTypeSchema);
-        } catch (error) {
-            throw new Error(`Could not parse object type file ${path}: ${String(error)}`);
-        }
-
-        schemas.push(schema);
-    }
-
-    return new ObjectTypeRegistry([...schemas, ...BUILTIN_SCHEMAS]);
-}
-
-export const object_type_registry = load_object_type_registry();
+export const pipeline_schema = load_pipeline_schema();
+export const object_type_registry = new ObjectTypeRegistry(pipeline_schema);

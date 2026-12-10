@@ -41,15 +41,19 @@ export class PipelineNode {
         return this.object_type.validate(this.properties);
     }
 
-    get is_valid(): boolean {
-        return this.issues.length === 0;
+    /**
+     * Property issues plus slot-range issues for the current connection
+     * counts. The controller owns edges, so it supplies the counts.
+     */
+    issues_for_links(input_links: number, output_links: number): PropertyIssue[] {
+        return [...this.issues, ...this.object_type.validate_ports(input_links, output_links)];
     }
 
     get summary(): string {
-        const required_keys = this.object_type.required_properties.map((property) => property.key);
+        const required_keys = this.object_type.required_properties.map((property) => property.name);
         const visible_keys = required_keys.length
             ? required_keys
-            : this.object_type.properties.slice(0, 2).map((property) => property.key);
+            : this.object_type.properties.slice(0, 2).map((property) => property.name);
 
         return visible_keys
             .map((key) => {
@@ -78,26 +82,30 @@ export class PipelineNode {
         });
     }
 
+    /**
+     * Only fields declared by the schema are exported, in declaration order.
+     * Values that were never configured are left out so the generated config
+     * stays readable.
+     */
     serialized_properties(): Record<string, unknown> {
         const output: Record<string, unknown> = {};
 
-        for (const [key, value] of Object.entries(this.properties)) {
-            const property = this.object_type.property(key);
-            if (!property) {
-                output[key] = value;
+        for (const property of this.object_type.properties) {
+            const value = this.properties[property.name];
+            if (value === undefined) {
                 continue;
             }
 
             if (property.type === 'json' && typeof value === 'string') {
                 try {
-                    output[key] = JSON.parse(value);
+                    output[property.name] = JSON.parse(value);
                 } catch {
-                    output[key] = value;
+                    output[property.name] = value;
                 }
                 continue;
             }
 
-            output[key] = value;
+            output[property.name] = value;
         }
 
         return output;

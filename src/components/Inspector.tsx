@@ -9,6 +9,9 @@ interface InspectorProps {
 
 export default function Inspector(props: InspectorProps) {
     const node = () => props.controller.selected_node()!;
+    const issues = () => props.controller.node_issues(node().id);
+    const link_counts = () =>
+        props.controller.link_counts().get(node().id) ?? { input: 0, output: 0 };
 
     return (
         <Show when={node()}>
@@ -20,7 +23,7 @@ export default function Inspector(props: InspectorProps) {
                         </span>
                         <div>
                             <span class="inspector__eyebrow">
-                                {node()!.object_type.category} · {node()!.object_type.role}
+                                {node()!.object_type.role} · {node()!.object_type.slot_summary}
                             </span>
                             <h2>{node()!.object_type.name}</h2>
                         </div>
@@ -39,10 +42,7 @@ export default function Inspector(props: InspectorProps) {
                     when={!node()!.is_builtin}
                     fallback={
                         <div class="inspector__empty">
-                            <p>
-                                {node()!.object_type.name} is a fixed endpoint. It only carries a
-                                single {node()!.accepts_output ? 'output' : 'input'} port.
-                            </p>
+                            <p>{node()!.object_type.description}</p>
                         </div>
                     }
                 >
@@ -57,13 +57,27 @@ export default function Inspector(props: InspectorProps) {
                         />
                     </label>
 
-                    <Show when={node()!.issues.length > 0}>
+                    <Show when={issues().length > 0}>
                         <div class="inspector__alert">
-                            {node()!.issues.length} property issue
-                            {node()!.issues.length === 1 ? '' : 's'} — the object is still placed on
-                            the canvas.
+                            {issues().length} issue{issues().length === 1 ? '' : 's'} — the object
+                            is still placed on the canvas.
                         </div>
                     </Show>
+
+                    <section class="inspector__section">
+                        <h3>Ports</h3>
+                        <p class="inspector__ports">
+                            Inputs {link_counts().input}/{node()!.object_type.max_inputs}
+                            {node()!.object_type.min_inputs > 0
+                                ? ` (min ${node()!.object_type.min_inputs})`
+                                : ''}
+                            <br />
+                            Outputs {link_counts().output}/{node()!.object_type.max_outputs}
+                            {node()!.object_type.min_outputs > 0
+                                ? ` (min ${node()!.object_type.min_outputs})`
+                                : ''}
+                        </p>
+                    </section>
 
                     <Show when={node()!.object_type.required_properties.length > 0}>
                         <section class="inspector__section">
@@ -74,9 +88,7 @@ export default function Inspector(props: InspectorProps) {
                                         node={node}
                                         property={property}
                                         issue={() =>
-                                            node()!.issues.find(
-                                                (issue) => issue.key === property.key,
-                                            )
+                                            issues().find((issue) => issue.key === property.name)
                                         }
                                         on_change={(key, value) =>
                                             props.controller.update_property(node()!.id, key, value)
@@ -96,9 +108,7 @@ export default function Inspector(props: InspectorProps) {
                                         node={node}
                                         property={property}
                                         issue={() =>
-                                            node()!.issues.find(
-                                                (issue) => issue.key === property.key,
-                                            )
+                                            issues().find((issue) => issue.key === property.name)
                                         }
                                         on_change={(key, value) =>
                                             props.controller.update_property(node()!.id, key, value)

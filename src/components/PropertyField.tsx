@@ -10,12 +10,12 @@ interface PropertyFieldProps {
 }
 
 export default function PropertyField(props: PropertyFieldProps) {
-    const value = () => props.node().properties[props.property.key];
+    const value = () => props.node().properties[props.property.name];
     const string_value = () => (value() === undefined || value() === null ? '' : String(value()));
     const invalid = () => Boolean(props.issue());
 
     function handle_boolean_change(event: Event): void {
-        props.on_change(props.property.key, (event.currentTarget as HTMLInputElement).checked);
+        props.on_change(props.property.name, (event.currentTarget as HTMLInputElement).checked);
     }
 
     return (
@@ -60,7 +60,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                         placeholder={props.property.placeholder}
                         onInput={(event) =>
                             props.on_change(
-                                props.property.key,
+                                props.property.name,
                                 (event.currentTarget as HTMLTextAreaElement).value,
                             )
                         }
@@ -73,7 +73,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                         value={string_value()}
                         onChange={(event) =>
                             props.on_change(
-                                props.property.key,
+                                props.property.name,
                                 (event.currentTarget as HTMLSelectElement).value,
                             )
                         }
@@ -107,7 +107,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                         step={props.property.step}
                         onInput={(event) =>
                             props.on_change(
-                                props.property.key,
+                                props.property.name,
                                 (event.currentTarget as HTMLInputElement).value,
                             )
                         }

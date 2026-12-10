@@ -33,11 +33,6 @@ interface PanState {
     origin_y: number;
 }
 
-interface LinkCounts {
-    input: number;
-    output: number;
-}
-
 export default function Canvas(props: CanvasProps) {
     let surface_ref: HTMLDivElement | undefined;
     const [drop_active, set_drop_active] = createSignal(false);
@@ -55,9 +50,7 @@ export default function Canvas(props: CanvasProps) {
     const node_colors = createMemo(
         () =>
             new Map(
-                props.controller
-                    .nodes()
-                    .map((node) => [node.id, node.object_type.color] as const),
+                props.controller.nodes().map((node) => [node.id, node.object_type.color] as const),
             ),
     );
 
@@ -66,34 +59,6 @@ export default function Canvas(props: CanvasProps) {
     const selected_link_ports = createMemo(() => {
         const link = props.tool.selected_link();
         return link ? edge_ports().get(link.id) : undefined;
-    });
-
-    const invalid_node_ids = createMemo(
-        () =>
-            new Set(
-                props.controller
-                    .nodes()
-                    .filter((node) => !node.is_builtin && !node.is_valid)
-                    .map((node) => node.id),
-            ),
-    );
-
-    const link_counts = createMemo(() => {
-        const counts = new Map<string, LinkCounts>();
-        for (const node of props.controller.nodes()) {
-            counts.set(node.id, { input: 0, output: 0 });
-        }
-        for (const edge of props.controller.edges()) {
-            const from = counts.get(edge.from);
-            if (from) {
-                from.output += 1;
-            }
-            const to = counts.get(edge.to);
-            if (to) {
-                to.input += 1;
-            }
-        }
-        return counts;
     });
 
     function to_content_point(client_x: number, client_y: number): Point {
@@ -307,8 +272,8 @@ export default function Canvas(props: CanvasProps) {
                             const marker_id = () => link_marker_id(edge.id);
                             const selected = () => props.tool.selected_link()?.id === edge.id;
                             const invalid = () =>
-                                invalid_node_ids().has(edge.from) ||
-                                invalid_node_ids().has(edge.to);
+                                props.controller.invalid_node_ids().has(edge.from) ||
+                                props.controller.invalid_node_ids().has(edge.to);
 
                             return (
                                 <Show when={edge_ports().get(edge.id)}>
@@ -414,8 +379,11 @@ export default function Canvas(props: CanvasProps) {
                         <NodeCard
                             node={node}
                             to_content_point={to_content_point}
-                            input_links={link_counts().get(node().id)?.input ?? 0}
-                            output_links={link_counts().get(node().id)?.output ?? 0}
+                            input_links={props.controller.link_counts().get(node().id)?.input ?? 0}
+                            output_links={
+                                props.controller.link_counts().get(node().id)?.output ?? 0
+                            }
+                            issues={props.controller.node_issues(node().id)}
                             selected={props.controller.selected_id() === node().id}
                             drag_enabled={props.tool.mode() === 'select'}
                             link_source={props.tool.is_pending(node().id)}

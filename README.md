@@ -40,16 +40,17 @@ Open the URL printed by Vite (default `http://localhost:3000`).
 - **Canvas** — the full workspace. It starts empty; objects are dragged here
   from the library. The canvas is unbounded, so objects can be placed anywhere
   and reached again by panning. Scroll to zoom and drag the background to pan.
-- **Object library** — a floating, collapsible Ark UI tree grouped by category.
-  Every non-built-in object type in `src/object-types/` appears automatically.
-- **Inspector** — a floating panel for the selected object. It renders required
-  and optional property fields from the object type definition.
+- **Object library** — a floating, collapsible Ark UI tree grouped by the role
+  derived from each object's slots: Sources, Transforms, and Sinks. Every
+  non-built-in object in the loaded schema appears automatically.
+- **Inspector** — a floating panel for the selected object. It renders the slot
+  range and the required and optional fields declared by the schema.
 - **Connection toolbar** — a floating bottom toolbar with three modes:
     - **Arrange** — drag objects and select them for editing. Click a link to
       select it; a small × button appears on the link to delete it. Clicking the
       canvas clears the selection.
-    - **Link** — click an object with an output port, then a compatible object
-      with an input port.
+    - **Link** — click an object with a free output slot, then a compatible
+      object with a free input slot.
     - **Unlink** — click a highlighted link in the canvas to remove it.
 - **Tidy up** — reflows each connected group using its links, with columns by
   graph depth and crossing-minimizing order within each column.
@@ -83,12 +84,10 @@ src/
 │   ├── graph.ts                ports, edges, auto-linking, cycle checks
 │   ├── layout.ts               column reflow for the Tidy up action
 │   ├── node.ts                 immutable configured node instances
-│   ├── object-type.ts          object model, registry, YAML loader
+│   ├── object-type.ts          schema types, validation, and loader
 │   └── pipeline.ts             reactive pipeline controller
-└── object-types/               data-driven object definitions
-    ├── sources/
-    ├── transforms/
-    └── sinks/
+└── schema/                     data-driven pipeline definitions
+    └── default-schema.yaml     default object schema
 ```
 
 The domain layer has no UI dependencies. Components read signals from the
@@ -96,72 +95,82 @@ pipeline controller and call its actions; the controller owns all graph state.
 
 ## Object model
 
-Every available object is described by a YAML or JSON file. Files are loaded
-eagerly with `import.meta.glob`, so adding a file is enough to add an object
-type to the library.
+Every available object is constructed from a YAML or JSON schema document under
+`src/schema/`. Files are loaded eagerly with `import.meta.glob`; every file
+contributes an `objects` array, so adding an object is a schema edit rather than
+a code change. The default schema (`src/schema/default-schema.yaml`) illustrates
+the shape:
 
 ```yaml
-id: map
-name: Map Fields
-role: transform
-category: Transforms
-icon: ⇄
-color: '#f97316'
-description: Reshape records with a mapping expression.
-properties:
-    - key: expression
-      label: Mapping expression
-      type: text
-      required: true
-      default: '({ id: item.id, name: item.title })'
-      description: Expression that returns the output record.
-    - key: drop_unmapped
-      label: Drop unmapped fields
-      type: boolean
-      required: false
-      default: true
+version: 1
+name: Default pipeline schema
+objects:
+    - type: map
+      name: Map Fields
+      description: Reshape records with a mapping expression.
+      icon: ⇄
+      color: '#f97316'
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 1
+          max: 1
+      required:
+          - name: expression
+            label: Mapping expression
+            type: text
+            default: '({ id: item.id, name: item.title })'
+            description: Expression that returns the output record.
+      optional:
+          - name: drop_unmapped
+            label: Drop unmapped fields
+            type: boolean
+            default: true
 ```
 
-### Roles
+### Roles and slots
 
-The role determines which ports an object exposes and which class is created:
+Roles are derived from the slot ranges, not declared in the schema:
 
-| Role        | Class                 | Input | Output | Purpose              |
-| ----------- | --------------------- | ----- | ------ | -------------------- |
-| `source`    | `SourceObjectType`    | no    | yes    | Pipeline entry point |
-| `transform` | `TransformObjectType` | yes   | yes    | Processing step      |
-| `sink`      | `SinkObjectType`      | yes   | no     | Pipeline exit point  |
+| Slot ranges                             | Role        | Purpose              |
+| --------------------------------------- | ----------- | -------------------- |
+| `inputs.max: 0`                         | `source`    | Pipeline entry point |
+| `outputs.max: 0`                        | `sink`      | Pipeline exit point  |
+| both `inputs.max` and `outputs.max` > 0 | `transform` | Processing step      |
 
-A source therefore only has outgoing links, a sink only incoming links, and an
-intermediate object can have both. Links always leave the right edge of an
-object and arrive on the left edge. Each link gets its own dot in a column along
-that edge, so one object can fan out to several downstream objects or receive
-from several upstream ones. A link is stroked with a gradient that runs from the
-source object's colour at its output slot to the target object's colour at its
-input slot.
+`min` is the number of links an object needs before it is complete; `max` is the
+number of links it can carry. For example, `join` requires two input links,
+`split` can fan out to two outputs, and a sink requires an input. The canvas
+draws one dot per declared slot — filled when linked, hollow when free — and
+flags objects whose link counts fall outside the declared range.
 
-`ObjectType` is the shared base class. It validates the schema, exposes
-required and optional properties, creates defaults, coerces values, and
-validates configured values. `ObjectTypeRegistry` owns the loaded types and
-provides category grouping for the library.
+Links always leave the right edge of an object and arrive on the left edge. Each
+link gets its own dot in a column along that edge. A link is stroked with a
+gradient that runs from the source object's colour at its output slot to the
+target object's colour at its input slot.
 
-### Property types
+`ObjectType` is a single dynamically constructed class. It validates the schema,
+derives the role from the slot ranges, exposes required and optional fields,
+creates defaults, coerces values, and validates both field values and link
+counts. `ObjectTypeRegistry` owns the loaded types and groups them for the
+library by derived role.
+
+### Fields
+
+Fields are split into `required` and `optional` lists. Every field needs a
+machine `name` and a data `type`; the optional `label` defaults to the name.
+Each definition can also provide `placeholder`, `description`, `default`, and
+number `min`/`max`/`step` values.
 
 The inspector supports `string`, `text`, `password`, `number`, `boolean`,
-`select`, and `json`. Each definition can also provide `placeholder`,
-`description`, `default`, and number `min`/`max`/`step` values.
+`select`, and `json`.
 
 Validation is intentionally lightweight: required values, numeric ranges,
-valid JSON, and select membership. Invalid values do not remove an object from
-the canvas; they are surfaced on the card and in the inspector so the user can
-finish the configuration. Invalid objects get a red border and warning glow,
-and links attached to an invalid object are drawn as dashed red curves.
-
-### Inheritance
-
-Object type files may include `extends: <type-id>`. Properties are merged by
-key (the child wins), and circular inheritance is rejected. This keeps shared
-fields such as authentication options in one definition.
+valid JSON, select membership, and the declared slot range. Invalid objects do
+not disappear; they are surfaced on the card and in the inspector so the user
+can finish the configuration. Invalid objects get a red border and warning
+glow, and links attached to an invalid object are drawn as dashed red curves.
 
 ### Reserved endpoint identifiers
 
@@ -184,16 +193,21 @@ checking reachability before inserting a link.
 Dropping a new object calls `auto_connect`:
 
 1. If the new object accepts input, find the nearest upstream object whose
-   output port is within the snap radius of its input port.
+   output port is within the snap radius of its input port and has a free output
+   slot.
 2. If the new object accepts output, find the nearest downstream object whose
-   input port is within the snap radius of its output port.
-3. Remove a direct upstream-to-downstream edge when the new object replaces it.
+   input port is within the snap radius of its output port and has a free input
+   slot.
+3. Remove a direct upstream-to-downstream edge when the new object replaces it,
+   so the freed slot can be reused.
 4. Reject edges that would create a cycle.
 
-Only the ports the role actually exposes are used: a dropped source never gets
-an incoming link, and a dropped sink never gets an outgoing one. Objects with no
-eligible neighbour stay unlinked, so the first dropped object simply sits on the
-empty canvas. Additional incoming or outgoing links are added in Link mode.
+Only slots the schema exposes are used: an object with `inputs.max: 0` never
+gets an incoming link, and one with `outputs.max: 0` never gets an outgoing one.
+Objects with no eligible neighbour stay unlinked, so the first dropped object
+simply sits on the empty canvas; its free slots are shown as hollow dots.
+Additional incoming or outgoing links are added in Link mode until the maximum
+slot count is reached.
 
 ### Insertion layout
 
@@ -222,11 +236,12 @@ Tidy up is link-aware rather than a plain grid:
 
 ### Manual links
 
-The Link mode uses the same port rules as auto-linking. A manual link is
-rejected when:
+The Link mode uses the same port and capacity rules as auto-linking. A manual
+link is rejected when:
 
 - either object is missing;
-- the source has no output port or the target has no input port;
+- the source has no output slot or the target has no input slot;
+- the source or target has already used all of its slots;
 - the objects are the same;
 - the link already exists;
 - the objects are already connected indirectly;
@@ -245,6 +260,9 @@ nodes();
 edges();
 selected_node();
 stats();
+link_counts();
+invalid_node_ids();
+node_issues(id);
 add_node(type_id, center);
 move_node(id, position);
 update_property(id, key, value);
@@ -254,13 +272,19 @@ delete_node(id);
 export_config();
 ```
 
+`link_counts` maps every node id to its used input/output slots. `node_issues`
+combines field validation with the schema's slot range, and `invalid_node_ids`
+is the set used by the canvas for the red border and dashed links.
+
 The UI never mutates arrays or node instances directly. `create_connection_tool`
 adds the Link/Unlink state machine on top of the controller and keeps pending
 source selection, status messages, and mode transitions out of the graph model.
 
 ## Configuration output
 
-`generate_config` orders reachable nodes with a topological sort and emits:
+`generate_config` orders reachable nodes with a topological sort and emits each
+node's `type`, label, and configured fields. The field set comes from the loaded
+schema, so only declared fields can appear in the output.
 
 ```yaml
 name: Untitled pipeline
@@ -299,17 +323,19 @@ the user can see and fix the error.
 
 ## Extending the object library
 
-1. Add a YAML or JSON file under `src/object-types/`.
-2. Give it a unique `id`, a `role`, a `category`, and at least one property.
-3. Optionally set `extends` to inherit from another type.
-4. Restart or let Vite reload; the file is picked up by `import.meta.glob`.
+1. Add or edit a YAML or JSON file under `src/schema/`.
+2. Give the object a unique `type`, a `name`, a `description`, and explicit
+   `inputs` and `outputs` slot ranges.
+3. List `required` and `optional` fields, each with a `name` and a data `type`.
+4. Restart or let Vite reload; `import.meta.glob` merges every schema file.
 
-No registry edit, palette edit, or component change is required.
+No registry edit, palette edit, or component change is required. The role,
+library group, port dots, inspector sections, defaults, and exported fields are
+all derived from the schema.
 
-To add a new property control, extend `PropertyDefinition` and the relevant
-branch in `PropertyField.tsx`. To add a new object role, add a class in
-`object-type.ts`, update `create_object_type`, and add a role rule to the graph
-validation if its ports differ.
+To add a new field control, extend `PropertyType` and the relevant branch in
+`PropertyField.tsx`. Roles are derived from slot ranges, so no role classes or
+graph-rule branches need to be edited.
 
 ## Solid 2 and Ark UI compatibility
 
@@ -352,6 +378,8 @@ Run `pnpm format`, `pnpm typecheck`, and `pnpm lint` before committing.
 - The canvas can be zoomed and panned, but there is no overview/minimap.
 - Links are automatically routed with a fixed cubic curve; there is no manual
   re-routing or edge dragging.
-- Object type loading is eager; a large library would benefit from lazy loading.
+- Schema loading is eager; a large library would benefit from lazy loading.
+- Field values are stored as text placeholders; there is no expression or
+  cross-field validation.
 - Ark UI's Solid 1 typings are wrapped by `src/components/ark-ui.ts`; vendor
   types are not modified.

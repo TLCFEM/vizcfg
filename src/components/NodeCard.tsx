@@ -1,11 +1,13 @@
 import { For, Show } from 'solid-js';
 import type { PipelineNode, NodePosition } from '../domain/node';
-import { port_slot } from '../domain/graph';
+import type { PropertyIssue } from '../domain/object-type';
+import { endpoint_slot_count, port_slot } from '../domain/graph';
 
 interface NodeCardProps {
     node: () => PipelineNode;
     input_links: number;
     output_links: number;
+    issues: PropertyIssue[];
     selected: boolean;
     drag_enabled: boolean;
     link_source: boolean;
@@ -88,9 +90,15 @@ export default function NodeCard(props: NodeCardProps) {
         props.on_delete(node().id);
     }
 
-    const issues = () => node().issues;
-    const link_slots = (count: number) =>
-        Array.from({ length: count }, (_, index) => port_slot(index, count));
+    const issues = () => props.issues;
+    const input_slots = () => endpoint_slot_count(props.input_links, node().object_type.max_inputs);
+    const output_slots = () =>
+        endpoint_slot_count(props.output_links, node().object_type.max_outputs);
+    const slot_positions = (count: number, linked: number) =>
+        Array.from({ length: count }, (_, index) => ({
+            slot: port_slot(index, count),
+            empty: index >= linked,
+        }));
 
     return (
         <div
@@ -101,7 +109,7 @@ export default function NodeCard(props: NodeCardProps) {
                     'node-card--endpoint': node().is_builtin,
                     'is-selected': props.selected,
                     'is-link-source': props.link_source,
-                    'is-invalid': !node().is_valid,
+                    'is-invalid': issues().length > 0,
                 },
             ]}
             style={{
@@ -136,26 +144,28 @@ export default function NodeCard(props: NodeCardProps) {
             </div>
             <div class="node-card__summary">{node().summary || 'No properties'}</div>
             <Show when={issues().length > 0}>
-                <div class="node-card__warning">{issues().length} property issue</div>
+                <div class="node-card__warning">
+                    {issues().length} issue{issues().length === 1 ? '' : 's'}
+                </div>
             </Show>
-            <Show when={props.input_links > 0}>
-                <For each={link_slots(props.input_links)}>
-                    {(slot) => (
+            <Show when={input_slots() > 0}>
+                <For each={slot_positions(input_slots(), props.input_links)}>
+                    {(entry) => (
                         <span
-                            class="port port--input"
-                            style={{ top: `${slot * 100}%` }}
-                            title="Input link"
+                            class={['port', 'port--input', { 'port--empty': entry.empty }]}
+                            style={{ top: `${entry.slot * 100}%` }}
+                            title={entry.empty ? 'Available input slot' : 'Input link'}
                         />
                     )}
                 </For>
             </Show>
-            <Show when={props.output_links > 0}>
-                <For each={link_slots(props.output_links)}>
-                    {(slot) => (
+            <Show when={output_slots() > 0}>
+                <For each={slot_positions(output_slots(), props.output_links)}>
+                    {(entry) => (
                         <span
-                            class="port port--output"
-                            style={{ top: `${slot * 100}%` }}
-                            title="Output link"
+                            class={['port', 'port--output', { 'port--empty': entry.empty }]}
+                            style={{ top: `${entry.slot * 100}%` }}
+                            title={entry.empty ? 'Available output slot' : 'Output link'}
                         />
                     )}
                 </For>

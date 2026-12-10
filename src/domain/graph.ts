@@ -1,5 +1,8 @@
 import { PipelineNode } from './node';
 import { pluralize } from './format';
+import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './dimensions';
+
+export { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH };
 
 export interface Edge {
     id: string;
@@ -12,8 +15,6 @@ export interface Point {
     y: number;
 }
 
-export const PIPELINE_NODE_WIDTH = 228;
-export const PIPELINE_NODE_HEIGHT = 132;
 export const SNAP_RADIUS = 280;
 
 export function edge_id(from: string, to: string): string {
@@ -117,14 +118,14 @@ export function endpoint_slot_count(linked: number, capacity: number): number {
 export function input_port_at(node: PipelineNode, slot: number): Point {
     return {
         x: node.position.x,
-        y: node.position.y + PIPELINE_NODE_HEIGHT * slot,
+        y: node.position.y + node.card_height * slot,
     };
 }
 
 export function output_port_at(node: PipelineNode, slot: number): Point {
     return {
         x: node.position.x + PIPELINE_NODE_WIDTH,
-        y: node.position.y + PIPELINE_NODE_HEIGHT * slot,
+        y: node.position.y + node.card_height * slot,
     };
 }
 
@@ -218,12 +219,12 @@ interface NodeRect {
 
 export const NODE_GAP = 56;
 
-function node_rect(position: Point): NodeRect {
+function node_rect(position: Point, height: number): NodeRect {
     return {
         left: position.x,
         top: position.y,
         right: position.x + PIPELINE_NODE_WIDTH,
-        bottom: position.y + PIPELINE_NODE_HEIGHT,
+        bottom: position.y + height,
     };
 }
 
@@ -256,8 +257,10 @@ export function make_room_for_node(
     }
 
     const positions = new Map(nodes.map((node) => [node.id, { ...node.position }]));
-    const anchor_rect = node_rect(anchor.position);
-    const rect_of = (id: string): NodeRect => node_rect(positions.get(id)!);
+    const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
+    const anchor_rect = node_rect(anchor.position, anchor.card_height);
+    const rect_of = (id: string): NodeRect =>
+        node_rect(positions.get(id)!, nodes_by_id.get(id)!.card_height);
 
     const move = (id: string, delta_x: number): void => {
         const position = positions.get(id)!;
@@ -377,174 +380,402 @@ export function distance(left: Point, right: Point): number {
 
 /**
  * Insert a new node into the graph by snapping it to the nearest compatible
- * upstream and downstream objects. Objects with no neighbours stay unlinked.
+ * neighbours. The rules deliberately mirror manual linking: every proposed
+ * edge goes through `validate_connection`, so auto-linking cannot create a
+ * duplicate, overflow a slot, or close a cycle that the Link tool would reject.
+ *
+ * 1. Split the nearest direct link when the node has both ports. This keeps
+ *    existing chains intact even when the endpoints are farther apart than the
+ *    snap radius, because the slot is freed by removing the split link.
+ * 2. Otherwise connect the nearest compatible upstream/downstream pair.
+ * 3. Sources and sinks fall back to the nearest free port anywhere on the
+ *    canvas, so terminal objects are not left disconnected.
  */
 export function auto_connect(
     nodes: PipelineNode[],
     edges: Edge[],
     new_node_id: string,
     snap_radius = SNAP_RADIUS,
+    rules: ConnectionRules = {},
 ): Edge[] {
     const new_node = nodes.find((node) => node.id === new_node_id);
     if (!new_node || new_node.is_builtin) {
         return edges;
     }
 
+    const wants_input =
+        new_node.accepts_input &&
+        input_link_count(edges, new_node.id) < new_node.object_type.max_inputs;
+    const wants_output =
+        new_node.accepts_output &&
+        output_link_count(edges, new_node.id) < new_node.object_type.max_outputs;
+
+    if (!wants_input && !wants_output) {
+        return edges;
+    }
+
+    const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
     const new_input = input_port(new_node);
     const new_output = output_port(new_node);
 
-    const outgoing_count = (id: string): number => edges.filter((edge) => edge.from === id).length;
-    const incoming_count = (id: string): number => edges.filter((edge) => edge.to === id).length;
+    const upstream_candidates = wants_input
+        ? nodes
+              .filter((node) => node.id !== new_node.id && node.accepts_output)
+              .map((node) => ({
+                  node,
+                  distance: distance(output_port(node), new_input),
+              }))
+              .sort(compare_candidates)
+        : [];
+    const downstream_candidates = wants_output
+        ? nodes
+              .filter((node) => node.id !== new_node.id && node.accepts_input)
+              .map((node) => ({
+                  node,
+                  distance: distance(new_output, input_port(node)),
+              }))
+              .sort(compare_candidates)
+        : [];
 
-    const upstream_candidates = nodes
-        .filter((node) => node.id !== new_node.id && node.accepts_output)
-        .map((node) => ({
-            node,
-            distance: distance(output_port(node), new_input),
-        }))
-        .sort((left, right) => left.distance - right.distance);
+    // 1. Prefer splitting an existing direct link near the drop point.
+    if (wants_input && wants_output) {
+        const split = nearest_split_edge(nodes_by_id, edges, new_node, snap_radius);
+        if (
+            split &&
+            !pair_would_cycle(
+                edges.filter((edge) => edge.id !== split.edge.id),
+                split.from_node,
+                split.to_node,
+                rules,
+            )
+        ) {
+            const base_edges = edges.filter((edge) => edge.id !== split.edge.id);
+            const applied = apply_connections(
+                nodes,
+                base_edges,
+                new_node,
+                split.from_node,
+                split.to_node,
+                rules,
+            );
 
-    const downstream_candidates = nodes
-        .filter((node) => node.id !== new_node.id && node.accepts_input)
-        .map((node) => ({
-            node,
-            distance: distance(new_output, input_port(node)),
-        }))
-        .sort((left, right) => left.distance - right.distance);
-
-    /**
-     * Inserting between an upstream and downstream pair frees the direct link,
-     * so that slot can count as available when the new object replaces it.
-     */
-    const has_free_input = (node: PipelineNode, upstream?: PipelineNode): boolean => {
-        const replaces_direct_link = Boolean(
-            upstream && edges.some((edge) => edge.from === upstream.id && edge.to === node.id),
-        );
-        const effective_links = incoming_count(node.id) - (replaces_direct_link ? 1 : 0);
-        return effective_links < node.object_type.max_inputs;
-    };
-
-    const has_free_output = (node: PipelineNode, downstream?: PipelineNode): boolean => {
-        const replaces_direct_link = Boolean(
-            downstream && edges.some((edge) => edge.from === node.id && edge.to === downstream.id),
-        );
-        const effective_links = outgoing_count(node.id) - (replaces_direct_link ? 1 : 0);
-        return effective_links < node.object_type.max_outputs;
-    };
-
-    const find_downstream = (
-        upstream?: PipelineNode,
-        max_distance = snap_radius,
-    ): PipelineNode | undefined => {
-        if (!new_node.accepts_output) {
-            return undefined;
+            if (applied.added_upstream && applied.added_downstream) {
+                return deduplicate_edges(applied.edges);
+            }
         }
+    }
 
-        return downstream_candidates.find((candidate) => {
-            if (candidate.distance > max_distance) {
-                return false;
-            }
-            if (upstream && candidate.node.id === upstream.id) {
-                return false;
-            }
-            if (!has_free_input(candidate.node, upstream)) {
-                return false;
-            }
-            return !upstream || !path_exists(edges, candidate.node.id, upstream.id);
-        })?.node;
-    };
+    // 2. Connect the nearest pair that can accept a link in both directions.
+    const nearby_upstream = upstream_candidates.filter(
+        (candidate) => candidate.distance <= snap_radius,
+    );
+    const nearby_downstream = downstream_candidates.filter(
+        (candidate) => candidate.distance <= snap_radius,
+    );
 
-    // Sources only expose an output port, sinks only an input port, and
-    // intermediate objects expose both, so a source can never gain an incoming
-    // link and a sink can never gain an outgoing one.
-    const is_source = !new_node.accepts_input && new_node.accepts_output;
-    const is_sink = new_node.accepts_input && !new_node.accepts_output;
+    let upstream: LinkCandidate | undefined;
+    let downstream: LinkCandidate | undefined;
 
-    let nearest_upstream: PipelineNode | undefined;
-    let downstream: PipelineNode | undefined;
+    if (nearby_upstream.length > 0 && nearby_downstream.length > 0) {
+        let best_score = Number.POSITIVE_INFINITY;
 
-    if (new_node.accepts_input) {
-        for (const candidate of upstream_candidates) {
-            if (candidate.distance > snap_radius) {
-                break;
-            }
-
-            const candidate_downstream = find_downstream(candidate.node);
-            if (!has_free_output(candidate.node, candidate_downstream)) {
+        for (const candidate_upstream of nearby_upstream) {
+            if (!has_free_output(candidate_upstream.node, edges)) {
                 continue;
             }
 
-            nearest_upstream = candidate.node;
-            downstream = candidate_downstream;
-            break;
+            for (const candidate_downstream of nearby_downstream) {
+                if (candidate_downstream.node.id === candidate_upstream.node.id) {
+                    continue;
+                }
+                // A direct link would be split above. Adding both halves while
+                // leaving it in place would create a parallel path instead.
+                if (
+                    edges.some(
+                        (edge) =>
+                            edge.from === candidate_upstream.node.id &&
+                            edge.to === candidate_downstream.node.id,
+                    )
+                ) {
+                    continue;
+                }
+                if (!has_free_input(candidate_downstream.node, edges)) {
+                    continue;
+                }
+                if (
+                    pair_would_cycle(
+                        edges,
+                        candidate_upstream.node,
+                        candidate_downstream.node,
+                        rules,
+                    )
+                ) {
+                    continue;
+                }
+
+                const score = candidate_upstream.distance + candidate_downstream.distance;
+                if (score < best_score) {
+                    best_score = score;
+                    upstream = candidate_upstream;
+                    downstream = candidate_downstream;
+                }
+            }
         }
 
-        // A sink dropped away from every source or transform should still
-        // attach to the nearest free upstream instead of staying disconnected.
-        if (!nearest_upstream && is_sink) {
-            nearest_upstream = upstream_candidates.find((candidate) =>
-                has_free_output(candidate.node),
-            )?.node;
-        }
-    } else {
-        downstream = find_downstream();
+        if (upstream && downstream) {
+            const applied = apply_connections(
+                nodes,
+                edges,
+                new_node,
+                upstream.node,
+                downstream.node,
+                rules,
+            );
 
-        // Mirror the sink fallback for a source dropped away from a sink.
-        if (!downstream && is_source) {
-            downstream = find_downstream(undefined, Number.POSITIVE_INFINITY);
+            if (applied.added_upstream && applied.added_downstream) {
+                return deduplicate_edges(applied.edges);
+            }
+
+            upstream = undefined;
+            downstream = undefined;
         }
     }
 
-    const next_edges = [...edges];
+    // 3. Fall back to whichever side is available. Terminal objects search the
+    //    whole canvas; transforms respect the snap radius.
+    const is_sink = wants_input && !new_node.accepts_output;
+    const is_source = wants_output && !new_node.accepts_input;
 
-    if (nearest_upstream && downstream) {
-        const direct_edge_index = next_edges.findIndex(
-            (edge) => edge.from === nearest_upstream.id && edge.to === downstream.id,
+    if (is_sink) {
+        upstream = upstream_candidates.find((candidate) => has_free_output(candidate.node, edges));
+    } else if (is_source) {
+        downstream = downstream_candidates.find((candidate) =>
+            has_free_input(candidate.node, edges),
         );
-        if (direct_edge_index >= 0) {
-            next_edges.splice(direct_edge_index, 1);
+    } else {
+        upstream = nearby_upstream.find((candidate) => has_free_output(candidate.node, edges));
+        downstream = nearby_downstream.find((candidate) => has_free_input(candidate.node, edges));
+
+        if (upstream && downstream) {
+            const same_node = upstream.node.id === downstream.node.id;
+            // Do not build a parallel path around a link that is still present.
+            const parallel = edges.some(
+                (edge) => edge.from === upstream!.node.id && edge.to === downstream!.node.id,
+            );
+            const cyclic = pair_would_cycle(edges, upstream.node, downstream.node, rules);
+
+            if (same_node || parallel || cyclic) {
+                if (upstream.distance <= downstream.distance) {
+                    downstream = undefined;
+                } else {
+                    upstream = undefined;
+                }
+            }
         }
     }
 
-    if (nearest_upstream && !next_edges.some((edge) => edge.to === new_node.id)) {
-        next_edges.push({
-            id: edge_id(nearest_upstream.id, new_node.id),
-            from: nearest_upstream.id,
-            to: new_node.id,
-        });
+    return deduplicate_edges(
+        apply_connections(nodes, edges, new_node, upstream?.node, downstream?.node, rules).edges,
+    );
+}
+
+interface LinkCandidate {
+    node: PipelineNode;
+    distance: number;
+}
+
+function compare_candidates(left: LinkCandidate, right: LinkCandidate): number {
+    return left.distance - right.distance || left.node.id.localeCompare(right.node.id);
+}
+
+function input_link_count(edges: Edge[], id: string): number {
+    return edges.filter((edge) => edge.to === id).length;
+}
+
+function output_link_count(edges: Edge[], id: string): number {
+    return edges.filter((edge) => edge.from === id).length;
+}
+
+function has_free_input(node: PipelineNode, edges: Edge[]): boolean {
+    return input_link_count(edges, node.id) < node.object_type.max_inputs;
+}
+
+function has_free_output(node: PipelineNode, edges: Edge[]): boolean {
+    return output_link_count(edges, node.id) < node.object_type.max_outputs;
+}
+
+function point_to_segment_distance(point: Point, start: Point, end: Point): number {
+    const delta_x = end.x - start.x;
+    const delta_y = end.y - start.y;
+    const length_squared = delta_x * delta_x + delta_y * delta_y;
+
+    if (length_squared === 0) {
+        return distance(point, start);
     }
 
-    if (
-        downstream &&
-        nearest_upstream?.id !== downstream.id &&
-        !next_edges.some((edge) => edge.from === new_node.id && edge.to === downstream.id)
-    ) {
-        if (!path_exists(next_edges, downstream.id, new_node.id)) {
+    const projection =
+        ((point.x - start.x) * delta_x + (point.y - start.y) * delta_y) / length_squared;
+    const clamped = Math.max(0, Math.min(1, projection));
+
+    return distance(point, {
+        x: start.x + clamped * delta_x,
+        y: start.y + clamped * delta_y,
+    });
+}
+
+interface EdgeSplit {
+    edge: Edge;
+    from_node: PipelineNode;
+    to_node: PipelineNode;
+    distance: number;
+}
+
+function nearest_split_edge(
+    nodes_by_id: Map<string, PipelineNode>,
+    edges: Edge[],
+    new_node: PipelineNode,
+    snap_radius: number,
+): EdgeSplit | undefined {
+    const center = {
+        x: new_node.position.x + PIPELINE_NODE_WIDTH / 2,
+        y: new_node.position.y + new_node.card_height / 2,
+    };
+    let nearest: EdgeSplit | undefined;
+
+    for (const edge of edges) {
+        if (edge.from === new_node.id || edge.to === new_node.id) {
+            continue;
+        }
+
+        const from_node = nodes_by_id.get(edge.from);
+        const to_node = nodes_by_id.get(edge.to);
+        if (!from_node || !to_node) {
+            continue;
+        }
+        if (!from_node.accepts_output || !to_node.accepts_input) {
+            continue;
+        }
+
+        const edge_distance = point_to_segment_distance(
+            center,
+            output_port(from_node),
+            input_port(to_node),
+        );
+
+        if (edge_distance > snap_radius) {
+            continue;
+        }
+        if (
+            !nearest ||
+            edge_distance < nearest.distance ||
+            (edge_distance === nearest.distance && edge.id.localeCompare(nearest.edge.id) < 0)
+        ) {
+            nearest = { edge, from_node, to_node, distance: edge_distance };
+        }
+    }
+
+    return nearest;
+}
+
+interface AppliedConnections {
+    edges: Edge[];
+    added_upstream: boolean;
+    added_downstream: boolean;
+}
+
+/**
+ * Both halves of an insertion are individually valid, but together they close
+ * a loop when the downstream object can already reach the upstream one. This
+ * check mirrors the "would create a cycle" rule in `validate_connection`.
+ */
+function pair_would_cycle(
+    edges: Edge[],
+    upstream: PipelineNode,
+    downstream: PipelineNode,
+    rules: ConnectionRules,
+): boolean {
+    if (!(rules.enforce_acyclic ?? true)) {
+        return false;
+    }
+
+    return upstream.id === downstream.id || path_exists(edges, downstream.id, upstream.id);
+}
+
+/** Add each requested link only when the manual link rules accept it. */
+function apply_connections(
+    nodes: PipelineNode[],
+    base_edges: Edge[],
+    new_node: PipelineNode,
+    upstream?: PipelineNode,
+    downstream?: PipelineNode,
+    rules: ConnectionRules = {},
+): AppliedConnections {
+    const next_edges = [...base_edges];
+    let added_upstream = false;
+    let added_downstream = false;
+
+    if (upstream) {
+        const validation = validate_connection(nodes, next_edges, upstream.id, new_node.id, rules);
+        if (validation.ok) {
+            next_edges.push({
+                id: edge_id(upstream.id, new_node.id),
+                from: upstream.id,
+                to: new_node.id,
+            });
+            added_upstream = true;
+        }
+    }
+
+    if (downstream) {
+        const validation = validate_connection(
+            nodes,
+            next_edges,
+            new_node.id,
+            downstream.id,
+            rules,
+        );
+        if (validation.ok) {
             next_edges.push({
                 id: edge_id(new_node.id, downstream.id),
                 from: new_node.id,
                 to: downstream.id,
             });
+            added_downstream = true;
         }
     }
 
-    return deduplicate_edges(next_edges);
+    return { edges: next_edges, added_upstream, added_downstream };
 }
 
-export function remove_node_and_reconnect(edges: Edge[], node_id: string): Edge[] {
-    const incoming = edges.filter((edge) => edge.to === node_id).map((edge) => edge.from);
-    const outgoing = edges.filter((edge) => edge.from === node_id).map((edge) => edge.to);
-    const remaining = edges.filter((edge) => edge.from !== node_id && edge.to !== node_id);
-    const next_edges = [...remaining];
+/**
+ * Remove a node and reconnect its neighbours. Every candidate bridge goes
+ * through `validate_connection`, so deleting a busy object cannot create a
+ * duplicate path, overflow a slot, or restore a cycle that the manual Link
+ * tool would reject.
+ */
+export function remove_node_and_reconnect(
+    nodes: PipelineNode[],
+    edges: Edge[],
+    node_id: string,
+    rules: ConnectionRules = {},
+): Edge[] {
+    const incoming = [
+        ...new Set(edges.filter((edge) => edge.to === node_id).map((edge) => edge.from)),
+    ];
+    const outgoing = [
+        ...new Set(edges.filter((edge) => edge.from === node_id).map((edge) => edge.to)),
+    ];
+    const next_edges = edges.filter((edge) => edge.from !== node_id && edge.to !== node_id);
 
-    for (const from of new Set(incoming)) {
-        for (const to of new Set(outgoing)) {
-            if (from === to) {
+    for (const from of incoming) {
+        for (const to of outgoing) {
+            // Use the same rules as manual linking so a bridge can never
+            // duplicate a path, overflow a slot, or introduce a cycle.
+            const validation = validate_connection(nodes, next_edges, from, to, rules);
+            if (!validation.ok) {
                 continue;
             }
-            if (path_exists(next_edges, to, from)) {
-                continue;
-            }
+
             next_edges.push({ id: edge_id(from, to), from, to });
         }
     }

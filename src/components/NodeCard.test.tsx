@@ -3,6 +3,7 @@ import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import NodeCard from './NodeCard';
 import type { PipelineNode } from '../domain/node';
+import { PIPELINE_NODE_HEIGHT } from '../domain/graph';
 import { make_node, make_type } from '../test/factories';
 
 const disposers: Array<() => void> = [];
@@ -96,6 +97,31 @@ describe('NodeCard', () => {
         expect(container.querySelector('.node-card__type')?.textContent).toBe('Map');
         expect(container.querySelector('.node-card__param-key')?.textContent).toBe('expression');
         expect(container.querySelector('.node-card__param-value')?.textContent).toBe('item.id');
+    });
+
+    it('grows the card to fit a tall parameter list', () => {
+        const many = make_type({
+            type: 'many',
+            name: 'Many',
+            description: 'Many fields.',
+            required: Array.from({ length: 8 }, (_, index) => ({
+                name: `field_${index}`,
+                type: 'text' as const,
+            })),
+        });
+        const node = make_node(
+            'node',
+            many,
+            { x: 0, y: 0 },
+            Object.fromEntries(
+                Array.from({ length: 8 }, (_, index) => [`field_${index}`, `value ${index}`]),
+            ),
+        );
+        const { card, container } = mount({ node });
+
+        expect(card.style.height).toBe(`${node.card_height}px`);
+        expect(Number.parseFloat(card.style.height)).toBeGreaterThan(PIPELINE_NODE_HEIGHT);
+        expect(container.querySelectorAll('.node-card__param')).toHaveLength(8);
     });
 
     it('lists every configured parameter, including optional ones', () => {

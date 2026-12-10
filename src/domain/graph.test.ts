@@ -85,6 +85,30 @@ describe('ports and slots', () => {
         });
     });
 
+    it('follows the grown height of a card with many parameters', () => {
+        const tall_type = make_type({
+            required: Array.from({ length: 8 }, (_, index) => ({
+                name: `field_${index}`,
+                type: 'text' as const,
+            })),
+        });
+        const current = make_node(
+            'tall',
+            tall_type,
+            { x: 0, y: 0 },
+            Object.fromEntries(
+                Array.from({ length: 8 }, (_, index) => [`field_${index}`, `value ${index}`]),
+            ),
+        );
+
+        expect(current.card_height).toBeGreaterThan(PIPELINE_NODE_HEIGHT);
+        expect(input_port(current)).toEqual({ x: 0, y: current.card_height / 2 });
+        expect(output_port(current)).toEqual({
+            x: PIPELINE_NODE_WIDTH,
+            y: current.card_height / 2,
+        });
+    });
+
     it('spreads slots evenly with the centre reserved for a single link', () => {
         expect(port_slot(0, 1)).toBe(0.5);
         expect(port_slot(0, 2)).toBeCloseTo(1 / 3);
@@ -349,6 +373,17 @@ describe('auto_connect', () => {
         expect(result.map((edge) => edge.id)).toEqual(['start->middle', 'middle->end']);
     });
 
+    it('splits a link even when its endpoints are outside the snap radius', () => {
+        const start = node('start', source_type, 0, 0);
+        const end = node('end', sink_type, 3000, 0);
+        const middle = node('middle', map_type, 1500, 0);
+        const edges = [make_edge('start', 'end')];
+
+        const result = auto_connect([start, end, middle], edges, 'middle');
+
+        expect(result.map((edge) => edge.id)).toEqual(['start->middle', 'middle->end']);
+    });
+
     it('picks the nearest upstream object', () => {
         const upper = node('upper', source_type, 0, 0);
         const lower = node('lower', source_type, 0, 200);
@@ -400,7 +435,7 @@ describe('auto_connect', () => {
         ]);
     });
 
-    it('respects exhausted output capacity', () => {
+    it('splits a full output slot to insert the new object', () => {
         const split = node(
             'split',
             make_type({
@@ -416,10 +451,43 @@ describe('auto_connect', () => {
         const added = node('added', map_type, 300, 0);
         const edges = [make_edge('split', 'first'), make_edge('split', 'second')];
 
-        expect(auto_connect([split, first, second, added], edges, 'added')).toEqual(edges);
+        const result = auto_connect([split, first, second, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual([
+            'split->second',
+            'split->added',
+            'added->first',
+        ]);
+        expect(result.filter((edge) => edge.from === 'split')).toHaveLength(2);
     });
 
-    it('respects exhausted input capacity', () => {
+    it('skips a full upstream when adding a sink', () => {
+        const split = node(
+            'split',
+            make_type({
+                type: 'wide',
+                inputs: { min: 1, max: 1 },
+                outputs: { min: 0, max: 2 },
+            }),
+            0,
+            0,
+        );
+        const first = node('first', sink_type, 600, 200);
+        const second = node('second', sink_type, 600, -200);
+        const free = node('free', source_type, 0, 800);
+        const added = node('added', sink_type, 300, 0);
+        const edges = [make_edge('split', 'first'), make_edge('split', 'second')];
+
+        const result = auto_connect([split, first, second, free, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual([
+            'split->first',
+            'split->second',
+            'free->added',
+        ]);
+    });
+
+    it('splits a full input slot to insert the new object', () => {
         const upper = node('upper', source_type, 0, -100);
         const lower = node('lower', source_type, 0, 100);
         const free = node('free', source_type, 0, 0);
@@ -431,8 +499,26 @@ describe('auto_connect', () => {
 
         expect(result.map((edge) => edge.id)).toEqual([
             'upper->join',
+            'lower->added',
+            'added->join',
+        ]);
+        expect(result.filter((edge) => edge.to === 'join')).toHaveLength(2);
+    });
+
+    it('skips a full downstream when adding a source', () => {
+        const upper = node('upper', source_type, 0, -100);
+        const lower = node('lower', source_type, 0, 100);
+        const free = node('free', map_type, 0, 800);
+        const join = node('join', join_type, 600, 0);
+        const added = node('added', source_type, 300, 0);
+        const edges = [make_edge('upper', 'join'), make_edge('lower', 'join')];
+
+        const result = auto_connect([upper, lower, free, join, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual([
+            'upper->join',
             'lower->join',
-            'free->added',
+            'added->free',
         ]);
     });
 
@@ -459,10 +545,12 @@ describe('auto_connect', () => {
 });
 
 describe('remove_node_and_reconnect', () => {
+    const nodes = ['a', 'b', 'c', 'd', 'x', 'y'].map((id) => node(id));
+
     it('bridges incoming and outgoing links', () => {
         const edges = [make_edge('a', 'b'), make_edge('b', 'c')];
 
-        expect(remove_node_and_reconnect(edges, 'b')).toEqual([make_edge('a', 'c')]);
+        expect(remove_node_and_reconnect(nodes, edges, 'b')).toEqual([make_edge('a', 'c')]);
     });
 
     it('keeps unrelated links and removes all incident links', () => {
@@ -473,7 +561,7 @@ describe('remove_node_and_reconnect', () => {
             make_edge('x', 'y'),
         ];
 
-        expect(remove_node_and_reconnect(edges, 'b')).toEqual([
+        expect(remove_node_and_reconnect(nodes, edges, 'b')).toEqual([
             make_edge('c', 'd'),
             make_edge('x', 'y'),
             make_edge('a', 'c'),
@@ -483,13 +571,201 @@ describe('remove_node_and_reconnect', () => {
     it('does not duplicate an existing bridge', () => {
         const edges = [make_edge('a', 'b'), make_edge('b', 'c'), make_edge('a', 'c')];
 
-        expect(remove_node_and_reconnect(edges, 'b')).toEqual([make_edge('a', 'c')]);
+        expect(remove_node_and_reconnect(nodes, edges, 'b')).toEqual([make_edge('a', 'c')]);
     });
 
     it('returns the same edges when the node has no links', () => {
         const edges = [make_edge('a', 'b')];
 
-        expect(remove_node_and_reconnect(edges, 'isolated')).toEqual(edges);
+        expect(remove_node_and_reconnect(nodes, edges, 'isolated')).toEqual(edges);
+    });
+});
+
+describe('automatic links follow the manual link rules', () => {
+    /**
+     * Every edge the graph creates must be a canonical link that respects the
+     * same capacity, direction, and cycle rules users see when linking by hand.
+     */
+    function expect_sound_edges(
+        nodes: ReturnType<typeof node>[],
+        edges: ReturnType<typeof make_edge>[],
+        options: { acyclic?: boolean } = {},
+    ): void {
+        const nodes_by_id = new Map(nodes.map((current) => [current.id, current]));
+        const ids = new Set<string>();
+        const input_counts = new Map<string, number>();
+        const output_counts = new Map<string, number>();
+
+        for (const edge of edges) {
+            expect(edge.id).toBe(edge_id(edge.from, edge.to));
+            expect(ids.has(edge.id)).toBe(false);
+            ids.add(edge.id);
+
+            const from = nodes_by_id.get(edge.from);
+            const to = nodes_by_id.get(edge.to);
+            expect(from?.accepts_output).toBe(true);
+            expect(to?.accepts_input).toBe(true);
+            expect(edge.from).not.toBe(edge.to);
+
+            output_counts.set(edge.from, (output_counts.get(edge.from) ?? 0) + 1);
+            input_counts.set(edge.to, (input_counts.get(edge.to) ?? 0) + 1);
+        }
+
+        for (const current of nodes) {
+            expect(output_counts.get(current.id) ?? 0).toBeLessThanOrEqual(
+                current.object_type.max_outputs,
+            );
+            expect(input_counts.get(current.id) ?? 0).toBeLessThanOrEqual(
+                current.object_type.max_inputs,
+            );
+        }
+
+        if (options.acyclic ?? true) {
+            expect(find_cycles(edges).edges.size).toBe(0);
+        }
+    }
+
+    it('does not close a cycle when acyclic graphs are required', () => {
+        const a = node('a', map_type, 0, 0);
+        const b = node('b', map_type, 600, 0);
+        const around = node('around', map_type, 300, -2000);
+        const added = node('added', map_type, 300, 250);
+        const edges = [make_edge('b', 'around'), make_edge('around', 'a')];
+
+        const result = auto_connect([a, b, around, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['b->around', 'around->a', 'a->added']);
+        expect_sound_edges([a, b, around, added], result);
+    });
+
+    it('allows a closing link when feedback loops are enabled', () => {
+        const a = node('a', map_type, 0, 0);
+        const b = node('b', map_type, 600, 0);
+        const around = node('around', map_type, 300, -2000);
+        const added = node('added', map_type, 300, 250);
+        const edges = [make_edge('b', 'around'), make_edge('around', 'a')];
+
+        const result = auto_connect([a, b, around, added], edges, 'added', undefined, {
+            enforce_acyclic: false,
+        });
+
+        expect(result.map((edge) => edge.id)).toEqual([
+            'b->around',
+            'around->a',
+            'a->added',
+            'added->b',
+        ]);
+        expect_sound_edges([a, b, around, added], result, { acyclic: false });
+    });
+
+    it('never links an object to itself in both directions', () => {
+        const upstream = node('upstream', map_type, 0, 0);
+        const added = node('added', map_type, 300, 0);
+
+        const result = auto_connect([upstream, added], [], 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['upstream->added']);
+        expect_sound_edges([upstream, added], result);
+    });
+
+    it('keeps every link sound when several neighbours compete for slots', () => {
+        const fan_type = make_type({
+            type: 'fan',
+            inputs: { min: 0, max: 0 },
+            outputs: { min: 0, max: 2 },
+        });
+        const source = node('source', fan_type, 0, 0);
+        const first = node('first', map_type, 300, -100);
+        const second = node('second', map_type, 300, 100);
+        const added = node('added', map_type, 300, 250);
+        const edges = [make_edge('source', 'first'), make_edge('source', 'second')];
+
+        const result = auto_connect([source, first, second, added], edges, 'added');
+
+        expect_sound_edges([source, first, second, added], result);
+    });
+});
+
+describe('remove_node_and_reconnect rules', () => {
+    it('only bridges as many links as the source can hold', () => {
+        const source = node('source', source_type, 0, 0);
+        const split = node('split', split_type, 300, 0);
+        const first = node('first', sink_type, 600, -100);
+        const second = node('second', sink_type, 600, 100);
+        const edges = [
+            make_edge('source', 'split'),
+            make_edge('split', 'first'),
+            make_edge('split', 'second'),
+        ];
+
+        const result = remove_node_and_reconnect([source, split, first, second], edges, 'split');
+
+        expect(result.map((edge) => edge.id)).toEqual(['source->first']);
+    });
+
+    it('only bridges as many links as the target can hold', () => {
+        const first = node('first', source_type, 0, -100);
+        const second = node('second', source_type, 0, 100);
+        const join = node('join', join_type, 300, 0);
+        const sink = node('sink', sink_type, 600, 0);
+        const edges = [
+            make_edge('first', 'join'),
+            make_edge('second', 'join'),
+            make_edge('join', 'sink'),
+        ];
+
+        const result = remove_node_and_reconnect([first, second, join, sink], edges, 'join');
+
+        expect(result.map((edge) => edge.id)).toEqual(['first->sink']);
+    });
+
+    it('does not restore a cycle that passed through the deleted object', () => {
+        const a = node('a', map_type, 0, 0);
+        const middle = node('middle', map_type, 300, 0);
+        const b = node('b', map_type, 600, 0);
+        const edges = [make_edge('a', 'middle'), make_edge('middle', 'b'), make_edge('b', 'a')];
+
+        const result = remove_node_and_reconnect([a, middle, b], edges, 'middle');
+
+        expect(result.map((edge) => edge.id)).toEqual(['b->a']);
+    });
+
+    it('restores the cycle when feedback loops are enabled', () => {
+        const a = node('a', map_type, 0, 0);
+        const middle = node('middle', map_type, 300, 0);
+        const b = node('b', map_type, 600, 0);
+        const edges = [make_edge('a', 'middle'), make_edge('middle', 'b'), make_edge('b', 'a')];
+
+        const result = remove_node_and_reconnect([a, middle, b], edges, 'middle', {
+            enforce_acyclic: false,
+        });
+
+        expect(result.map((edge) => edge.id)).toEqual(['b->a', 'a->b']);
+    });
+
+    it('does not add a bridge that duplicates an indirect path', () => {
+        const a = node('a', split_type, 0, 0);
+        const middle = node('middle', map_type, 300, 0);
+        const b = node('b', join_type, 600, 0);
+        const side = node('side', map_type, 300, 300);
+        const edges = [
+            make_edge('a', 'middle'),
+            make_edge('middle', 'b'),
+            make_edge('a', 'side'),
+            make_edge('side', 'b'),
+        ];
+
+        const result = remove_node_and_reconnect([a, middle, b, side], edges, 'middle');
+
+        expect(result.map((edge) => edge.id)).toEqual(['a->side', 'side->b']);
+    });
+
+    it('ignores bridges to objects that are no longer on the canvas', () => {
+        const a = node('a', map_type, 0, 0);
+        const middle = node('middle', map_type, 300, 0);
+        const edges = [make_edge('a', 'middle'), make_edge('middle', 'missing')];
+
+        expect(remove_node_and_reconnect([a, middle], edges, 'middle')).toEqual([]);
     });
 });
 

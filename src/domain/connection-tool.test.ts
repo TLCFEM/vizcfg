@@ -175,6 +175,28 @@ describe('creating links', () => {
         expect(tool.pending_source()?.id).toBe(source.id);
     });
 
+    it('keeps the source pending when a link is rejected by capacity', () => {
+        const { controller, tool, source, map, sink } = setup();
+
+        controller.add_link(source.id, map.id);
+        flush();
+
+        tool.set_mode('link');
+        flush();
+        tool.handle_node_click(source.id);
+        flush();
+        tool.handle_node_click(sink.id);
+        flush();
+
+        expect(tool.status()).toEqual({
+            title: 'Link rejected',
+            hint: `${source.label} already uses all 1 output slot.`,
+            tone: 'error',
+        });
+        expect(tool.pending_source()?.id).toBe(source.id);
+        expect(controller.edges().map((edge) => edge.id)).toEqual([`${source.id}->${map.id}`]);
+    });
+
     it('ignores unknown nodes', () => {
         const { tool } = setup();
 
@@ -272,6 +294,26 @@ describe('selecting and removing links', () => {
         flush();
 
         expect(tool.status().title).toBe('Remove link');
+    });
+
+    it('updates slot validity immediately when a link is removed', () => {
+        const { controller, tool, source, map, sink } = setup();
+
+        controller.add_link(source.id, map.id);
+        controller.add_link(map.id, sink.id);
+        flush();
+
+        expect(controller.invalid_node_ids().has(map.id)).toBe(false);
+        const edge_id = `${map.id}->${sink.id}`;
+
+        tool.set_mode('unlink');
+        flush();
+        tool.handle_edge_click(edge_id);
+        flush();
+
+        expect(controller.edges().map((edge) => edge.id)).toEqual([`${source.id}->${map.id}`]);
+        expect(controller.invalid_node_ids().has(map.id)).toBe(true);
+        expect(controller.node_issues(map.id).map((issue) => issue.key)).toContain('outputs');
     });
 
     it('ignores edge clicks while linking', () => {

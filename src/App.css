@@ -671,7 +671,8 @@ button {
 .node-card {
     position: absolute;
     width: 228px;
-    /* Keep in sync with PIPELINE_NODE_HEIGHT in domain/graph.ts. */
+    /* Base size; NodeCard sets the inline height from domain/dimensions.ts so
+     * tall parameter lists stay visible. Keep this in sync as a fallback. */
     height: 132px;
     padding: 12px 14px 11px 17px;
     border: 1px solid var(--border-strong);
@@ -909,22 +910,18 @@ button {
     white-space: nowrap;
 }
 
-/* Every configured field in a single column. The list scrolls if a schema
- * declares more fields than the card can show at once. */
+/* Every configured field in a single column. NodeCard grows the card from
+ * domain/dimensions.ts so the whole list is visible instead of scrolling. */
 .node-card__params {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 3px;
-    max-height: 70px;
     margin-top: 7px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
 }
 
-.node-card.is-invalid .node-card__params {
-    /* Leave the bottom-right corner free for the issue badge. */
-    max-height: 56px;
+.node-card.is-invalid .node-card__param:last-child {
+    /* Keep the bottom-right corner clear for the issue badge. */
+    padding-right: 88px;
 }
 
 .node-card__param {

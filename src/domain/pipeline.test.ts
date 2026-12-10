@@ -343,6 +343,79 @@ describe('manual links', () => {
             reason: `${map.label} already uses all 1 input slot.`,
         });
     });
+
+    it('does not duplicate a link added in the same batch', () => {
+        const { controller, source, map } = disconnected_pair();
+
+        expect(controller.add_link(source.id, map.id).ok).toBe(true);
+        expect(controller.add_link(source.id, map.id)).toEqual({
+            ok: false,
+            reason: 'These objects are already linked.',
+        });
+        flush();
+
+        expect(controller.edges()).toHaveLength(1);
+    });
+
+    it('does not overflow an output slot within the same batch', () => {
+        const controller = create_controller();
+        const source = add(controller, 'http-source', 0, 0)!;
+        const first = add(controller, 'map', 2000, 0)!;
+        const second = add(controller, 'map', 2000, 800)!;
+
+        expect(controller.add_link(source.id, first.id).ok).toBe(true);
+        expect(controller.add_link(source.id, second.id)).toEqual({
+            ok: false,
+            reason: `${source.label} already uses all 1 output slot.`,
+        });
+        flush();
+
+        expect(controller.edges().map((edge) => edge.id)).toEqual([`${source.id}->${first.id}`]);
+    });
+
+    it('does not overflow an input slot within the same batch', () => {
+        const controller = create_controller();
+        const first = add(controller, 'http-source', 0, 0)!;
+        const second = add(controller, 'file-source', 0, 800)!;
+        const map = add(controller, 'map', 2000, 0)!;
+
+        expect(controller.add_link(first.id, map.id).ok).toBe(true);
+        expect(controller.add_link(second.id, map.id)).toEqual({
+            ok: false,
+            reason: `${map.label} already uses all 1 input slot.`,
+        });
+        flush();
+
+        expect(controller.edges().map((edge) => edge.id)).toEqual([`${first.id}->${map.id}`]);
+    });
+
+    it('reports each link removal only once within the same batch', () => {
+        const { controller, source, map } = disconnected_pair();
+        controller.add_link(source.id, map.id);
+        flush();
+        const edge_id = controller.edges()[0].id;
+
+        expect(controller.remove_link(edge_id)).toBe(true);
+        expect(controller.remove_link(edge_id)).toBe(false);
+        flush();
+
+        expect(controller.edges()).toEqual([]);
+    });
+
+    it('reuses a freed slot after unlinking', () => {
+        const { controller, source, map } = disconnected_pair();
+
+        controller.add_link(source.id, map.id);
+        flush();
+        const edge_id = controller.edges()[0].id;
+
+        expect(controller.remove_link(edge_id)).toBe(true);
+        flush();
+        expect(controller.add_link(source.id, map.id)).toEqual({ ok: true, reason: '' });
+        flush();
+
+        expect(controller.edges().map((edge) => edge.id)).toEqual([edge_id]);
+    });
 });
 
 describe('deleting and resetting', () => {
@@ -368,6 +441,24 @@ describe('deleting and resetting', () => {
         flush();
 
         expect(controller.node_by_id(source.id)).toBeDefined();
+    });
+
+    it('lets a bridged link be removed and added again', () => {
+        const controller = create_controller();
+        const { source, middle, sink } = add_chain(controller);
+
+        controller.delete_node(middle.id);
+        flush();
+
+        const bridge_id = `${source.id}->${sink.id}`;
+        expect(controller.edges().map((edge) => edge.id)).toEqual([bridge_id]);
+
+        expect(controller.remove_link(bridge_id)).toBe(true);
+        flush();
+        expect(controller.add_link(source.id, sink.id)).toEqual({ ok: true, reason: '' });
+        flush();
+
+        expect(controller.edges().map((edge) => edge.id)).toEqual([bridge_id]);
     });
 
     it('clears the whole workspace on reset', () => {

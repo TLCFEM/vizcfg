@@ -1,5 +1,5 @@
 import type { PipelineNode, NodePosition } from './node';
-import { NODE_GAP, PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH, type Edge } from './graph';
+import { NODE_GAP, PIPELINE_NODE_WIDTH, type Edge } from './graph';
 
 const LAYOUT_MARGIN = 44;
 const COLUMN_GAP = NODE_GAP * 2;
@@ -19,8 +19,11 @@ interface ComponentLayout {
     height: number;
 }
 
-function column_height(count: number): number {
-    return count * PIPELINE_NODE_HEIGHT + Math.max(0, count - 1) * ROW_GAP;
+function column_height(nodes: PipelineNode[]): number {
+    return nodes.reduce(
+        (height, node, index) => height + node.card_height + (index > 0 ? ROW_GAP : 0),
+        0,
+    );
 }
 
 function column_width(layer_count: number): number {
@@ -199,19 +202,23 @@ function layout_component(nodes: PipelineNode[], edges: Edge[]): ComponentLayout
 
     const positions = new Map<string, NodePosition>();
     const tallest_column = Math.max(
-        ...layer_numbers.map((layer) => column_height(order.get(layer)!.length)),
+        ...layer_numbers.map((layer) =>
+            column_height(order.get(layer)!.map((id) => nodes_by_id.get(id)!)),
+        ),
     );
 
     for (const layer of layer_numbers) {
         const ids = order.get(layer)!;
-        const height = column_height(ids.length);
+        const height = column_height(ids.map((id) => nodes_by_id.get(id)!));
         const top = (tallest_column - height) / 2;
+        let y = top;
 
-        ids.forEach((id, index) => {
+        ids.forEach((id) => {
             positions.set(id, {
                 x: layer * (PIPELINE_NODE_WIDTH + COLUMN_GAP),
-                y: top + index * (PIPELINE_NODE_HEIGHT + ROW_GAP),
+                y,
             });
+            y += nodes_by_id.get(id)!.card_height + ROW_GAP;
         });
     }
 
@@ -290,16 +297,21 @@ export function tidy_layout(nodes: PipelineNode[], edges: Edge[]): PipelineNode[
     if (isolated.length > 0) {
         const columns = Math.min(ISOLATED_COLUMNS, isolated.length);
         const top = linked.length > 0 ? cursor_y : 0;
+        const rows = Math.ceil(isolated.length / columns);
+        let row_y = origin.y + top;
 
-        isolated.forEach((node, index) => {
-            const column = index % columns;
-            const row = Math.floor(index / columns);
+        for (let row = 0; row < rows; row += 1) {
+            const row_nodes = isolated.slice(row * columns, (row + 1) * columns);
 
-            positions.set(node.id, {
-                x: origin.x + column * (PIPELINE_NODE_WIDTH + COLUMN_GAP),
-                y: origin.y + top + row * (PIPELINE_NODE_HEIGHT + ROW_GAP),
+            row_nodes.forEach((node, column) => {
+                positions.set(node.id, {
+                    x: origin.x + column * (PIPELINE_NODE_WIDTH + COLUMN_GAP),
+                    y: row_y,
+                });
             });
-        });
+
+            row_y += Math.max(...row_nodes.map((node) => node.card_height)) + ROW_GAP;
+        }
     }
 
     return nodes.map((node) => {

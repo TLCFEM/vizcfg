@@ -7,7 +7,6 @@ import {
     edge_id,
     find_cycles,
     make_room_for_node,
-    PIPELINE_NODE_HEIGHT,
     PIPELINE_NODE_WIDTH,
     remove_node_and_reconnect,
     validate_connection,
@@ -220,26 +219,28 @@ export function create_pipeline_controller(
             return undefined;
         }
 
-        const position = {
-            x: Math.round(center.x - PIPELINE_NODE_WIDTH / 2),
-            y: Math.round(center.y - PIPELINE_NODE_HEIGHT / 2),
-        };
-
         const node = new PipelineNode(
             `${object_type.id}-${random_id_suffix()}`,
             object_type,
             next_label(type_id),
-            position,
+            { x: 0, y: 0 },
             object_type.create_default_properties(),
         );
 
-        const next_nodes = [...nodes(), node];
-        const next_edges = auto_connect(next_nodes, edges(), node.id);
+        const placed_node = node.with_position({
+            x: Math.round(center.x - PIPELINE_NODE_WIDTH / 2),
+            y: Math.round(center.y - node.card_height / 2),
+        });
 
-        set_nodes(make_room_for_node(next_nodes, node.id));
+        const next_nodes = [...nodes(), placed_node];
+        const next_edges = auto_connect(next_nodes, edges(), placed_node.id, undefined, {
+            enforce_acyclic: enforce_acyclic(),
+        });
+
+        set_nodes(make_room_for_node(next_nodes, placed_node.id));
         set_edges(next_edges);
-        set_selected_id(node.id);
-        return node;
+        set_selected_id(placed_node.id);
+        return placed_node;
     }
 
     function move_node(id: string, position: NodePosition): void {
@@ -271,7 +272,11 @@ export function create_pipeline_controller(
             return;
         }
 
-        set_edges((current_edges) => remove_node_and_reconnect(current_edges, id));
+        set_edges((current_edges) =>
+            remove_node_and_reconnect(nodes(), current_edges, id, {
+                enforce_acyclic: enforce_acyclic(),
+            }),
+        );
         set_nodes((current_nodes) =>
             current_nodes.filter((current_node) => current_node.id !== id),
         );
@@ -281,28 +286,40 @@ export function create_pipeline_controller(
     }
 
     function add_link(from_id: string, to_id: string): ConnectionValidation {
-        const validation = validate_connection(nodes(), edges(), from_id, to_id, {
-            enforce_acyclic: enforce_acyclic(),
-        });
+        const rules = { enforce_acyclic: enforce_acyclic() };
+        const validation = validate_connection(nodes(), edges(), from_id, to_id, rules);
         if (!validation.ok) {
             return validation;
         }
 
-        set_edges((current_edges) => [
-            ...current_edges,
-            { id: edge_id(from_id, to_id), from: from_id, to: to_id },
-        ]);
-        return validation;
+        // Re-check against the latest edge list inside the updater. Signals
+        // batch reads, so two rapid calls could otherwise both validate against
+        // the same snapshot and add a duplicate link or overflow a slot.
+        let applied: ConnectionValidation = validation;
+        set_edges((current_edges) => {
+            applied = validate_connection(nodes(), current_edges, from_id, to_id, rules);
+            if (!applied.ok) {
+                return current_edges;
+            }
+
+            return [...current_edges, { id: edge_id(from_id, to_id), from: from_id, to: to_id }];
+        });
+
+        return applied;
     }
 
     function remove_link(edge_identifier: string): boolean {
-        const current_edges = edges();
-        if (!current_edges.some((edge) => edge.id === edge_identifier)) {
-            return false;
-        }
+        let removed = false;
+        set_edges((current_edges) => {
+            if (!current_edges.some((edge) => edge.id === edge_identifier)) {
+                return current_edges;
+            }
 
-        set_edges(current_edges.filter((edge) => edge.id !== edge_identifier));
-        return true;
+            removed = true;
+            return current_edges.filter((edge) => edge.id !== edge_identifier);
+        });
+
+        return removed;
     }
 
     function tidy_up(): void {

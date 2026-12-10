@@ -1,4 +1,5 @@
 import type { ObjectType, PropertyIssue } from './object-type';
+import { card_height_for_parameter_count } from './dimensions';
 
 export interface NodePosition {
     x: number;
@@ -96,6 +97,11 @@ export class PipelineNode {
                 label: property.label ?? property.name,
                 value: format_parameter_value(this.properties[property.name]),
             }));
+    }
+
+    /** Height in canvas units; grows so every parameter row stays visible. */
+    get card_height(): number {
+        return card_height_for_parameter_count(this.parameters.length);
     }
 
     with_position(position: NodePosition): PipelineNode {

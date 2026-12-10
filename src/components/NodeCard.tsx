@@ -121,6 +121,7 @@ export default function NodeCard(props: NodeCardProps) {
             style={{
                 left: `${position().x}px`,
                 top: `${position().y}px`,
+                height: `${node().card_height}px`,
                 '--node-accent': object_type().color,
             }}
             onClick={handle_select}

@@ -127,9 +127,10 @@ The role determines which ports an object exposes and which class is created:
 | `sink`      | `SinkObjectType`      | yes   | no     | Pipeline exit point  |
 
 A source therefore only has outgoing links, a sink only incoming links, and an
-intermediate object can have both. Each port may carry multiple links, so one
-object can fan out to several downstream objects or receive from several
-upstream ones.
+intermediate object can have both. Links always leave the right edge of an
+object and arrive on the left edge. Each link gets its own dot in a column along
+that edge, so one object can fan out to several downstream objects or receive
+from several upstream ones.
 
 `ObjectType` is the shared base class. It validates the schema, exposes
 required and optional properties, creates defaults, coerces values, and

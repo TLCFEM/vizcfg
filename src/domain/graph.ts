@@ -63,17 +63,80 @@ export function validate_connection(
 }
 
 export function input_port(node: PipelineNode): Point {
-    return {
-        x: node.position.x,
-        y: node.position.y + PIPELINE_NODE_HEIGHT / 2,
-    };
+    return input_port_at(node, 0.5);
 }
 
 export function output_port(node: PipelineNode): Point {
+    return output_port_at(node, 0.5);
+}
+
+/**
+ * Evenly spread connection points over an edge. Slot 0.5 is the centre, which
+ * keeps single links on the middle of the object edge.
+ */
+export function port_slot(index: number, count: number): number {
+    return (index + 1) / (count + 1);
+}
+
+export function input_port_at(node: PipelineNode, slot: number): Point {
+    return {
+        x: node.position.x,
+        y: node.position.y + PIPELINE_NODE_HEIGHT * slot,
+    };
+}
+
+export function output_port_at(node: PipelineNode, slot: number): Point {
     return {
         x: node.position.x + PIPELINE_NODE_WIDTH,
-        y: node.position.y + PIPELINE_NODE_HEIGHT / 2,
+        y: node.position.y + PIPELINE_NODE_HEIGHT * slot,
     };
+}
+
+export interface EdgePorts {
+    from: Point;
+    to: Point;
+}
+
+/**
+ * Resolve one port point per link endpoint. Links leave the right edge and
+ * arrive on the left edge, and each link gets its own dot in that column.
+ */
+export function resolve_edge_ports(edges: Edge[], nodes: PipelineNode[]): Map<string, EdgePorts> {
+    const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
+    const outgoing_ids = new Map<string, string[]>();
+    const incoming_ids = new Map<string, string[]>();
+
+    for (const edge of edges) {
+        const outgoing = outgoing_ids.get(edge.from) ?? [];
+        outgoing.push(edge.id);
+        outgoing_ids.set(edge.from, outgoing);
+
+        const incoming = incoming_ids.get(edge.to) ?? [];
+        incoming.push(edge.id);
+        incoming_ids.set(edge.to, incoming);
+    }
+
+    const ports = new Map<string, EdgePorts>();
+
+    for (const edge of edges) {
+        const from_node = nodes_by_id.get(edge.from);
+        const to_node = nodes_by_id.get(edge.to);
+        if (!from_node || !to_node) {
+            continue;
+        }
+
+        const outgoing = outgoing_ids.get(edge.from) ?? [];
+        const incoming = incoming_ids.get(edge.to) ?? [];
+        const from_slot = port_slot(outgoing.indexOf(edge.id), outgoing.length);
+        const to_slot = port_slot(incoming.indexOf(edge.id), incoming.length);
+
+        ports.set(edge.id, {
+            from: output_port_at(from_node, from_slot),
+            to: input_port_at(to_node, to_slot),
+        });
+    }
+
+    return ports;
 }
 
 export function distance(left: Point, right: Point): number {

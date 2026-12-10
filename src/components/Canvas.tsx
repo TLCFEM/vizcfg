@@ -1,7 +1,7 @@
-import { For, Show, createSignal, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { PipelineController } from '../domain/pipeline';
 import type { ConnectionTool } from '../domain/connection-tool';
-import { edge_path, input_port, output_port, type Point } from '../domain/graph';
+import { edge_path, resolve_edge_ports, type Point } from '../domain/graph';
 import NodeCard from './NodeCard';
 import { read_node_drag_data } from './drag-drop';
 
@@ -23,6 +23,11 @@ interface PanState {
     origin_y: number;
 }
 
+interface LinkCounts {
+    input: number;
+    output: number;
+}
+
 export default function Canvas(props: CanvasProps) {
     let surface_ref: HTMLDivElement | undefined;
     const [drop_active, set_drop_active] = createSignal(false);
@@ -33,14 +38,36 @@ export default function Canvas(props: CanvasProps) {
     let pan_moved = false;
     let suppress_click = false;
 
+    const edge_ports = createMemo(() =>
+        resolve_edge_ports(props.controller.edges(), props.controller.nodes()),
+    );
+
+    const link_counts = createMemo(() => {
+        const counts = new Map<string, LinkCounts>();
+        for (const node of props.controller.nodes()) {
+            counts.set(node.id, { input: 0, output: 0 });
+        }
+        for (const edge of props.controller.edges()) {
+            const from = counts.get(edge.from);
+            if (from) {
+                from.output += 1;
+            }
+            const to = counts.get(edge.to);
+            if (to) {
+                to.input += 1;
+            }
+        }
+        return counts;
+    });
+
     function to_content_point(client_x: number, client_y: number): Point {
         const rect = surface_ref?.getBoundingClientRect();
         const current_scale = scale();
         const current_pan = pan();
 
         return {
-            x: ((client_x - (rect?.left ?? 0)) - current_pan.x) / current_scale,
-            y: ((client_y - (rect?.top ?? 0)) - current_pan.y) / current_scale,
+            x: (client_x - (rect?.left ?? 0) - current_pan.x) / current_scale,
+            y: (client_y - (rect?.top ?? 0) - current_pan.y) / current_scale,
         };
     }
 
@@ -246,14 +273,13 @@ export default function Canvas(props: CanvasProps) {
                     </defs>
                     <For each={props.controller.edges()}>
                         {(edge) => {
-                            const from_node = () => props.controller.node_by_id(edge.from);
-                            const to_node = () => props.controller.node_by_id(edge.to);
+                            const ports = () => edge_ports().get(edge.id);
 
                             return (
-                                <Show when={from_node() && to_node()}>
+                                <Show when={ports()}>
                                     <path
                                         class="canvas-link"
-                                        d={edge_path(output_port(from_node()!), input_port(to_node()!))}
+                                        d={edge_path(ports()!.from, ports()!.to)}
                                         marker-end="url(#pipeline-arrow)"
                                         onClick={() => props.tool.handle_edge_click(edge.id)}
                                     />
@@ -268,6 +294,8 @@ export default function Canvas(props: CanvasProps) {
                         <NodeCard
                             node={node}
                             to_content_point={to_content_point}
+                            input_links={link_counts().get(node().id)?.input ?? 0}
+                            output_links={link_counts().get(node().id)?.output ?? 0}
                             selected={props.controller.selected_id() === node().id}
                             drag_enabled={props.tool.mode() === 'select'}
                             link_source={props.tool.is_pending(node().id)}

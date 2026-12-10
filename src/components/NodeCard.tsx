@@ -1,8 +1,11 @@
-import { Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { PipelineNode, NodePosition } from '../domain/node';
+import { port_slot } from '../domain/graph';
 
 interface NodeCardProps {
     node: () => PipelineNode;
+    input_links: number;
+    output_links: number;
     selected: boolean;
     drag_enabled: boolean;
     link_source: boolean;
@@ -89,6 +92,8 @@ export default function NodeCard(props: NodeCardProps) {
     }
 
     const issues = () => node().issues;
+    const link_slots = (count: number) =>
+        Array.from({ length: count }, (_, index) => port_slot(index, count));
 
     return (
         <div
@@ -136,11 +141,27 @@ export default function NodeCard(props: NodeCardProps) {
             <Show when={issues().length > 0}>
                 <div class="node-card__warning">{issues().length} property issue</div>
             </Show>
-            <Show when={node().accepts_input}>
-                <span class="port port--input" title="Input" />
+            <Show when={props.input_links > 0}>
+                <For each={link_slots(props.input_links)}>
+                    {(slot) => (
+                        <span
+                            class="port port--input"
+                            style={{ top: `${slot * 100}%` }}
+                            title="Input link"
+                        />
+                    )}
+                </For>
             </Show>
-            <Show when={node().accepts_output}>
-                <span class="port port--output" title="Output" />
+            <Show when={props.output_links > 0}>
+                <For each={link_slots(props.output_links)}>
+                    {(slot) => (
+                        <span
+                            class="port port--output"
+                            style={{ top: `${slot * 100}%` }}
+                            title="Output link"
+                        />
+                    )}
+                </For>
             </Show>
         </div>
     );

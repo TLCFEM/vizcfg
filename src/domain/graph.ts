@@ -390,6 +390,9 @@ export function distance(left: Point, right: Point): number {
  *    upstream/downstream neighbours, filling as many declared slots as
  *    possible. Terminal objects may connect across the whole canvas;
  *    transforms only connect within the snap radius.
+ * 3. Capacity — downstream targets with an empty input slot are filled first.
+ *    When every reachable target is full, the existing incoming link nearest
+ *    the drop gives up its slot to the new object.
  *
  * Every candidate edge goes through `validate_connection`, so auto-linking
  * follows exactly the same capacity, duplicate, direction, and cycle rules as
@@ -553,6 +556,57 @@ function find_insertion(
     return nearest;
 }
 
+/**
+ * Drop direct edges from an upstream neighbour that was just linked to the new
+ * object. If the neighbour also feeds the downstream candidate, the new path
+ * makes that old edge redundant.
+ */
+function without_direct_links(
+    edges: Edge[],
+    used_upstream: Set<string>,
+    target_id: string,
+): Edge[] {
+    if (used_upstream.size === 0) {
+        return edges;
+    }
+
+    return edges.filter((edge) => !(edge.to === target_id && used_upstream.has(edge.from)));
+}
+
+/**
+ * Existing incoming links of a full target, ordered by how close their path
+ * runs to the dropped object. Replacing the nearest one mirrors the insertion
+ * rule: the link the user dropped over gives way first.
+ */
+function replacement_candidates(
+    nodes: PipelineNode[],
+    edges: Edge[],
+    target: PipelineNode,
+    new_node: PipelineNode,
+): Edge[] {
+    const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
+    const center = {
+        x: new_node.position.x + PIPELINE_NODE_WIDTH / 2,
+        y: new_node.position.y + new_node.card_height / 2,
+    };
+
+    return edges
+        .filter((edge) => edge.to === target.id && edge.from !== new_node.id)
+        .map((edge) => {
+            const source = nodes_by_id.get(edge.from);
+            const link_distance = source
+                ? distance_to_segment(center, output_port(source), input_port(target))
+                : Number.POSITIVE_INFINITY;
+
+            return { edge, distance: link_distance };
+        })
+        .sort(
+            (left, right) =>
+                left.distance - right.distance || left.edge.id.localeCompare(right.edge.id),
+        )
+        .map((candidate) => candidate.edge);
+}
+
 function connect_adjacent(
     nodes: PipelineNode[],
     edges: Edge[],
@@ -608,6 +662,10 @@ function connect_adjacent(
             }))
             .sort(compare_candidates);
 
+        const connected_targets = new Set<string>();
+
+        // Empty slots come first: use every available input slot within reach
+        // before evicting any existing link.
         for (const candidate of downstream) {
             if (candidate.distance > output_limit) {
                 break;
@@ -619,30 +677,85 @@ function connect_adjacent(
                 continue;
             }
 
-            // If the new object already links to an upstream neighbour that
-            // was directly linked to this downstream neighbour, the new link
-            // replaces that now-redundant edge instead of running beside it.
-            const without_direct_links = [...used_upstream].reduce(
-                (current, upstream_id) =>
-                    current.filter(
-                        (edge) => !(edge.from === upstream_id && edge.to === candidate.node.id),
-                    ),
+            const without_redundant_links = without_direct_links(
                 next_edges,
+                used_upstream,
+                candidate.node.id,
             );
 
-            if (!has_free_input(candidate.node, without_direct_links)) {
+            if (!has_free_input(candidate.node, without_redundant_links)) {
                 continue;
             }
 
             const with_link = add_valid_link(
                 nodes,
-                without_direct_links,
+                without_redundant_links,
                 new_node.id,
                 candidate.node.id,
                 rules,
             );
             if (with_link) {
                 next_edges = with_link;
+                connected_targets.add(candidate.node.id);
+            }
+        }
+
+        // When every reachable slot is full, take the slot of the existing
+        // link nearest the drop instead of leaving the new object disconnected.
+        for (const candidate of downstream) {
+            if (candidate.distance > output_limit) {
+                break;
+            }
+            if (output_link_count(next_edges, new_node.id) >= new_node.object_type.max_outputs) {
+                break;
+            }
+            if (used_upstream.has(candidate.node.id) || connected_targets.has(candidate.node.id)) {
+                continue;
+            }
+
+            const without_redundant_links = without_direct_links(
+                next_edges,
+                used_upstream,
+                candidate.node.id,
+            );
+
+            if (has_free_input(candidate.node, without_redundant_links)) {
+                const with_link = add_valid_link(
+                    nodes,
+                    without_redundant_links,
+                    new_node.id,
+                    candidate.node.id,
+                    rules,
+                );
+                if (with_link) {
+                    next_edges = with_link;
+                    connected_targets.add(candidate.node.id);
+                }
+                continue;
+            }
+
+            for (const replacement of replacement_candidates(
+                nodes,
+                without_redundant_links,
+                candidate.node,
+                new_node,
+            )) {
+                const without_replacement = without_redundant_links.filter(
+                    (edge) => edge.id !== replacement.id,
+                );
+                const with_link = add_valid_link(
+                    nodes,
+                    without_replacement,
+                    new_node.id,
+                    candidate.node.id,
+                    rules,
+                );
+
+                if (with_link) {
+                    next_edges = with_link;
+                    connected_targets.add(candidate.node.id);
+                    break;
+                }
             }
         }
     }

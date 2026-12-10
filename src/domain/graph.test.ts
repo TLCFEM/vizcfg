@@ -522,6 +522,40 @@ describe('auto_connect', () => {
         ]);
     });
 
+    it('fills a free target slot before replacing an existing link', () => {
+        const first = node('first', source_type, 0, -100);
+        const join = node('join', join_type, 600, 0);
+        const added = node('added', source_type, 300, 0);
+        const edges = [make_edge('first', 'join')];
+
+        const result = auto_connect([first, join, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['first->join', 'added->join']);
+    });
+
+    it('replaces an existing link when the target is full', () => {
+        const old = node('old', source_type, 0, 0);
+        const sink = node('sink', sink_type, 600, 0);
+        const added = node('added', source_type, 300, 0);
+        const edges = [make_edge('old', 'sink')];
+
+        const result = auto_connect([old, sink, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['added->sink']);
+    });
+
+    it('replaces the incoming link nearest the drop on a full target', () => {
+        const near = node('near', source_type, 100, 0);
+        const far = node('far', source_type, 100, 1000);
+        const join = node('join', join_type, 1200, 0);
+        const added = node('added', source_type, 700, 0);
+        const edges = [make_edge('near', 'join'), make_edge('far', 'join')];
+
+        const result = auto_connect([near, far, join, added], edges, 'added');
+
+        expect(result.map((edge) => edge.id)).toEqual(['far->join', 'added->join']);
+    });
+
     it('leaves built-in nodes untouched', () => {
         const start = node('start', source_type, 0, 0);
         const builtin = make_node('builtin', make_type({ builtin: true }), { x: 300, y: 0 });
@@ -683,6 +717,20 @@ describe('automatic links follow the manual link rules', () => {
         const result = auto_connect([source, first, second, added], edges, 'added');
 
         expect_sound_edges([source, first, second, added], result);
+    });
+
+    it('keeps a full target at capacity when replacing a link', () => {
+        const first = node('first', source_type, 0, -100);
+        const second = node('second', source_type, 0, 100);
+        const join = node('join', join_type, 600, 0);
+        const added = node('added', source_type, 300, 0);
+        const edges = [make_edge('first', 'join'), make_edge('second', 'join')];
+
+        const result = auto_connect([first, second, join, added], edges, 'added');
+
+        expect(result.filter((edge) => edge.to === 'join')).toHaveLength(2);
+        expect(result.some((edge) => edge.id === 'added->join')).toBe(true);
+        expect_sound_edges([first, second, join, added], result);
     });
 });
 

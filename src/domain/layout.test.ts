@@ -9,6 +9,24 @@ function node(id: string, x = 0, y = 0) {
     return make_node(id, type, { x, y });
 }
 
+function center(current: { position: { y: number }; card_height: number }): number {
+    return current.position.y + current.card_height / 2;
+}
+
+const tall_type = make_type({
+    type: 'tall',
+    required: [
+        { name: 'one', type: 'string' },
+        { name: 'two', type: 'string' },
+        { name: 'three', type: 'string' },
+        { name: 'four', type: 'string' },
+        { name: 'five', type: 'string' },
+        { name: 'six', type: 'string' },
+        { name: 'seven', type: 'string' },
+        { name: 'eight', type: 'string' },
+    ],
+});
+
 describe('tidy_layout', () => {
     it('returns an empty graph unchanged', () => {
         expect(tidy_layout([], [])).toEqual([]);
@@ -115,5 +133,51 @@ describe('tidy_layout', () => {
         expect(by_id.get('b')!.position.x - by_id.get('a')!.position.x).toBeGreaterThanOrEqual(
             PIPELINE_NODE_WIDTH,
         );
+    });
+
+    it('aligns a single downstream card with its upstream centerline', () => {
+        const nodes = [
+            node('s', 0, 0),
+            node('m1', 300, 0),
+            node('m2', 300, 200),
+            node('t', 600, 0),
+        ];
+        const placed = tidy_layout(nodes, [
+            make_edge('s', 'm1'),
+            make_edge('s', 'm2'),
+            make_edge('m1', 't'),
+        ]);
+        const by_id = new Map(placed.map((current) => [current.id, current]));
+
+        expect(center(by_id.get('m1')!)).toBe(center(by_id.get('t')!));
+        expect(by_id.get('m1')!.position.x).toBeLessThan(by_id.get('t')!.position.x);
+    });
+
+    it('aligns centerlines even when the linked cards have different heights', () => {
+        const nodes = [
+            node('s', 0, 0),
+            make_node('m1', tall_type, { x: 300, y: 0 }),
+            node('m2', 300, 200),
+            node('t', 600, 0),
+        ];
+        const placed = tidy_layout(nodes, [
+            make_edge('s', 'm1'),
+            make_edge('s', 'm2'),
+            make_edge('m1', 't'),
+        ]);
+        const by_id = new Map(placed.map((current) => [current.id, current]));
+
+        expect(by_id.get('m1')!.card_height).not.toBe(by_id.get('t')!.card_height);
+        expect(center(by_id.get('m1')!)).toBe(center(by_id.get('t')!));
+    });
+
+    it('keeps links inside one column vertical', () => {
+        const placed = tidy_layout(
+            [node('a'), node('b')],
+            [make_edge('a', 'b'), make_edge('b', 'a')],
+        );
+
+        expect(placed[0].position.x).toBe(placed[1].position.x);
+        expect(placed[0].position.y).not.toBe(placed[1].position.y);
     });
 });

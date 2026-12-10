@@ -41,6 +41,79 @@ function median(values: number[]): number {
     return (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+/**
+ * L1 isotonic regression: the closest non-decreasing sequence to `values`.
+ * Used to move a column towards its neighbours' centerlines without letting
+ * cards overlap. Blocks are merged with the pool-adjacent-violators algorithm.
+ */
+function isotonic_regression(values: number[]): number[] {
+    interface Block {
+        start: number;
+        end: number;
+        values: number[];
+        level: number;
+    }
+
+    const blocks: Block[] = [];
+
+    values.forEach((value, index) => {
+        blocks.push({ start: index, end: index, values: [value], level: value });
+
+        while (blocks.length > 1) {
+            const last = blocks[blocks.length - 1];
+            const previous = blocks[blocks.length - 2];
+            if (previous.level <= last.level) {
+                break;
+            }
+
+            const merged = [...previous.values, ...last.values];
+            blocks.splice(blocks.length - 2, 2, {
+                start: previous.start,
+                end: last.end,
+                values: merged,
+                level: median(merged),
+            });
+        }
+    });
+
+    const result = Array.from({ length: values.length }, () => 0);
+    for (const block of blocks) {
+        for (let index = block.start; index <= block.end; index += 1) {
+            result[index] = block.level;
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Place one column so each card's center is as close as possible to its
+ * desired centerline while keeping the cards in order and at least ROW_GAP
+ * apart. Working with centers keeps ports on shared rows, which is what makes
+ * orthogonal links straight instead of stepped.
+ */
+function place_on_centerlines(
+    ids: string[],
+    desired_centers: number[],
+    nodes_by_id: Map<string, PipelineNode>,
+    tops: Map<string, number>,
+): void {
+    const heights = ids.map((id) => nodes_by_id.get(id)!.card_height);
+    const offsets: number[] = [0];
+
+    for (let index = 1; index < ids.length; index += 1) {
+        const gap = (heights[index - 1] + heights[index]) / 2 + ROW_GAP;
+        offsets.push(offsets[index - 1] + gap);
+    }
+
+    const targets = desired_centers.map((center, index) => center - offsets[index]);
+    const fitted = isotonic_regression(targets);
+
+    ids.forEach((id, index) => {
+        tops.set(id, fitted[index] + offsets[index] - heights[index] / 2);
+    });
+}
+
 function connected_components(nodes: PipelineNode[], edges: Edge[]): Component[] {
     const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
     const neighbours = new Map<string, string[]>(nodes.map((node) => [node.id, []]));
@@ -92,7 +165,9 @@ function connected_components(nodes: PipelineNode[], edges: Edge[]): Component[]
  * Lay out one weakly connected group as left-to-right columns by link depth.
  * The order inside each column is refined with alternating upstream and
  * downstream sweeps, so links to the rest of the graph are taken into account
- * instead of relying on the object's old position alone.
+ * instead of relying on the object's old position alone. A second set of
+ * sweeps then moves cards onto shared port centerlines, which keeps orthogonal
+ * links straight for as far as the graph allows.
  */
 function layout_component(nodes: PipelineNode[], edges: Edge[]): ComponentLayout {
     const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
@@ -201,6 +276,7 @@ function layout_component(nodes: PipelineNode[], edges: Edge[]): ComponentLayout
     }
 
     const positions = new Map<string, NodePosition>();
+    const tops = new Map<string, number>();
     const tallest_column = Math.max(
         ...layer_numbers.map((layer) =>
             column_height(order.get(layer)!.map((id) => nodes_by_id.get(id)!)),
@@ -211,23 +287,68 @@ function layout_component(nodes: PipelineNode[], edges: Edge[]): ComponentLayout
         const ids = order.get(layer)!;
         const height = column_height(ids.map((id) => nodes_by_id.get(id)!));
         const top = (tallest_column - height) / 2;
+        const x = layer * (PIPELINE_NODE_WIDTH + COLUMN_GAP);
         let y = top;
 
-        ids.forEach((id) => {
-            positions.set(id, {
-                x: layer * (PIPELINE_NODE_WIDTH + COLUMN_GAP),
-                y,
-            });
+        for (const id of ids) {
+            positions.set(id, { x, y });
+            tops.set(id, y);
             y += nodes_by_id.get(id)!.card_height + ROW_GAP;
-        });
+        }
+    }
+
+    // Alternate upstream and downstream sweeps so every column drifts towards
+    // the centerlines of the neighbours it is actually connected to. Single
+    // links then share an exact row, and merges settle on the median row.
+    if (layer_numbers.length > 0) {
+        for (let sweep = 0; sweep < CROSSING_SWEEPS; sweep += 1) {
+            const left_to_right = sweep % 2 === 0;
+            const sweeps = left_to_right ? layer_numbers : [...layer_numbers].reverse();
+
+            for (const layer of sweeps) {
+                const ids = order.get(layer)!;
+                const neighbours = left_to_right ? incoming : outgoing;
+
+                const desired_centers = ids.map((id) => {
+                    const centers = (neighbours.get(id) ?? [])
+                        .map((neighbour) => {
+                            const top = tops.get(neighbour);
+                            const node = nodes_by_id.get(neighbour);
+                            return top === undefined || !node
+                                ? undefined
+                                : top + node.card_height / 2;
+                        })
+                        .filter((center): center is number => center !== undefined);
+
+                    if (centers.length === 0) {
+                        return tops.get(id)! + nodes_by_id.get(id)!.card_height / 2;
+                    }
+
+                    return median(centers);
+                });
+
+                place_on_centerlines(ids, desired_centers, nodes_by_id, tops);
+            }
+        }
+    }
+
+    const min_top = Math.min(...nodes.map((node) => tops.get(node.id)!));
+    const normalized = new Map<string, NodePosition>();
+    let height = 0;
+
+    for (const node of nodes) {
+        const y = tops.get(node.id)! - min_top;
+        const x = positions.get(node.id)!.x;
+        normalized.set(node.id, { x, y });
+        height = Math.max(height, y + node.card_height);
     }
 
     const layer_count = layer_numbers.length > 0 ? layer_numbers[layer_numbers.length - 1] + 1 : 0;
 
     return {
-        positions,
+        positions: normalized,
         width: column_width(layer_count),
-        height: tallest_column,
+        height,
     };
 }
 

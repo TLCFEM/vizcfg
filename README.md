@@ -109,6 +109,10 @@ palette, and reserved as the exported entry and exit identifiers.
   target is full, the incoming link nearest the drop makes room for the new
   object. A source or sink dropped farther away still attaches to the nearest
   free port so terminal objects are not left disconnected.
+- **Tidy up** reflows each connected group into dependency columns, then moves
+  cards onto shared port centerlines. Connected cards in adjacent columns line
+  up exactly where the graph permits, so horizontal links stay horizontal and
+  same-column links stay vertical instead of taking needless orthogonal steps.
 - Manual links reject missing objects, missing ports, full slots, duplicates,
   self-links, indirect duplicates, and (when enabled) cycles.
 - With acyclic enforcement off, loops are allowed and highlighted. Turning it
@@ -149,7 +153,7 @@ src/
 │   ├── object-type.ts       schema types, validation, registry, built-ins
 │   ├── node.ts              immutable configured node instances
 │   ├── graph.ts             ports, links, cycles, auto-connect, routing
-│   ├── layout.ts            Tidy up column reflow
+│   ├── layout.ts            Tidy up column reflow and centerline alignment
 │   ├── pipeline.ts          reactive graph controller
 │   ├── connection-tool.ts   link/unlink state machine
 │   ├── schema.ts            active schema controller

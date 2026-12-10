@@ -1,0 +1,250 @@
+# Schema metaschema.
+#
+# This file is written in the same object-schema format it describes. Load it
+# from Settings → Object schema → "Metaschema example" to edit schema documents
+# as a graph: a schema document contains object types, an object type declares
+# slot ranges, fields, link conditions, and an optional nested-export mapping.
+#
+# The layers mirror the usual metaclass/class/instance split:
+#
+#   metaschema (this file)  → describes what a schema document may contain
+#   a schema (e.g. PAL)     → declares object types for a pipeline
+#   a pipeline config       → instances of those object types
+version: 1
+name: Schema metaschema
+objects:
+    - type: schema_document
+      name: Schema Document
+      description: Root of a schema document with a version and a name. Link object types below it to describe the schema library.
+      icon: '{}'
+      color: '#38bdf8'
+      precondition: ['*']
+      postcondition: ['object_type']
+      inputs:
+          min: 0
+          max: 0
+      outputs:
+          min: 1
+          max: 16
+      required:
+          - name: version
+            label: Version
+            type: number
+            default: 1
+            min: 1
+            step: 1
+            description: Schema revision stored in the document's top-level `version` field.
+          - name: name
+            label: Name
+            type: string
+            default: New schema
+            placeholder: New schema
+            description: Human-readable schema name shown in the workspace panel.
+
+    - type: object_type
+      name: Object Type
+      description: One entry in a schema's `objects` list. Its slots, fields, conditions, and export mapping are described by the linked meta-objects.
+      icon: ◈
+      color: '#8b5cf6'
+      precondition: ['schema_document']
+      postcondition: ['slot_range', 'property_definition', 'connection_rule', 'export_mapping']
+      inputs:
+          min: 0
+          max: 1
+      outputs:
+          min: 0
+          max: 16
+      required:
+          - name: type
+            label: Type ID
+            type: string
+            default: new-object
+            placeholder: new-object
+            description: Unique machine name used by links and exported configuration.
+          - name: name
+            label: Display name
+            type: string
+            default: New Object
+            placeholder: New Object
+            description: Label shown on the palette and object card.
+          - name: description
+            label: Description
+            type: text
+            default: What this object does.
+            description: Explanation shown in the palette and inspector.
+      optional:
+          - name: icon
+            label: Icon
+            type: string
+            default: ◆
+            description: Single glyph rendered on the object card.
+          - name: color
+            label: Color
+            type: string
+            default: '#7dd3fc'
+            placeholder: '#7dd3fc'
+            description: Card accent color as a CSS hex value.
+          - name: builtin
+            label: Built-in
+            type: boolean
+            default: false
+            description: Built-in types are registered but hidden from the palette.
+
+    - type: slot_range
+      name: Slot Range
+      description: Inclusive capacity for one side of an object type. Every object type declares an inputs range and an outputs range.
+      icon: ⇥
+      color: '#22d3ee'
+      precondition: ['object_type']
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: direction
+            label: Direction
+            type: select
+            default: inputs
+            options: [inputs, outputs]
+            description: Which side of the object type this range controls.
+          - name: min
+            label: Minimum links
+            type: number
+            default: 0
+            min: 0
+            step: 1
+            description: Links required before the object counts as valid.
+          - name: max
+            label: Maximum links
+            type: number
+            default: 1
+            min: 0
+            step: 1
+            description: Links the object can accept on this side.
+
+    - type: property_definition
+      name: Property Definition
+      description: One field declared by an object type. The location selects whether it appears in the schema's `required` or `optional` list.
+      icon: ≡
+      color: '#10b981'
+      precondition: ['object_type']
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: location
+            label: List
+            type: select
+            default: required
+            options: [required, optional]
+            description: Whether the field is required or optional.
+          - name: name
+            label: Field name
+            type: string
+            default: field
+            placeholder: field
+            description: Key used in the inspector and exported properties.
+          - name: type
+            label: Field type
+            type: select
+            default: string
+            options: [string, text, number, boolean, select, json, password]
+            description: Control rendered by the inspector.
+      optional:
+          - name: label
+            label: Label
+            type: string
+            description: Display label; defaults to the field name.
+          - name: default
+            label: Default value
+            type: json
+            default: 'null'
+            placeholder: 'null'
+            description: JSON value used when a new object is created.
+          - name: description
+            label: Description
+            type: text
+            description: Hint shown below the field.
+          - name: placeholder
+            label: Placeholder
+            type: string
+            description: Placeholder text for string and number inputs.
+          - name: options
+            label: Select options
+            type: json
+            default: '[]'
+            placeholder: '["one", "two"]'
+            description: JSON array of allowed values for a select field.
+          - name: min
+            label: Minimum
+            type: number
+            description: Smallest accepted number.
+          - name: max
+            label: Maximum
+            type: number
+            description: Largest accepted number.
+          - name: step
+            label: Step
+            type: number
+            description: Increment used by the number input.
+
+    - type: connection_rule
+      name: Connection Rule
+      description: Allowed neighbour types for one side of an object type. `*` allows anything, a `~` prefix excludes a type, and bare names form an allow-list.
+      icon: ↔
+      color: '#f59e0b'
+      precondition: ['object_type']
+      inputs:
+          min: 1
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      required:
+          - name: boundary
+            label: Boundary
+            type: select
+            default: precondition
+            options: [precondition, postcondition]
+            description: Which condition list this rule describes.
+          - name: entries
+            label: Entries
+            type: json
+            default: '["*"]'
+            placeholder: '["*", "~fft"]'
+            description: JSON array of object type names, wildcards, or exclusions.
+
+    - type: export_mapping
+      name: Export Mapping
+      description: Optional placement of an object type in the nested YAML export. Properties remap or omit serialized fields and can scale numeric values.
+      icon: ⤳
+      color: '#ec4899'
+      precondition: ['object_type']
+      inputs:
+          min: 0
+          max: 1
+      outputs:
+          min: 0
+          max: 0
+      optional:
+          - name: path
+            label: Section path
+            type: string
+            placeholder: search_orchestrator.tdr.fft
+            description: Dotted section tree written in the nested document.
+          - name: omit
+            label: Omit from nested export
+            type: boolean
+            default: false
+            description: Exclude this object type from the nested output entirely.
+          - name: properties
+            label: Property mapping
+            type: json
+            default: '{}'
+            placeholder: '{"implementation": "implementation.type"}'
+            description: JSON object mapping field names to destination paths, null, or {path, multiply}.

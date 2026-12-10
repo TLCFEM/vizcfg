@@ -151,6 +151,51 @@ objects:
         expect(schema.registry().get('input_stream')).toBeUndefined();
     });
 
+    it('loads the bundled metaschema that describes schema constructs', () => {
+        const schema = create_schema_controller();
+        const result = schema.load_metaschema_example();
+
+        expect(result.ok).toBe(true);
+        flush();
+
+        expect(schema.info()).toMatchObject({
+            name: 'Schema metaschema',
+            version: 1,
+            object_count: 6,
+            source: 'Metaschema example schema',
+        });
+
+        const registry = schema.registry();
+        expect(registry.require('schema_document').role).toBe('source');
+        expect(registry.require('object_type').role).toBe('transform');
+        expect(registry.require('slot_range').role).toBe('sink');
+        expect(registry.require('property_definition').role).toBe('sink');
+        expect(registry.require('connection_rule').role).toBe('sink');
+        expect(registry.require('export_mapping').role).toBe('sink');
+
+        expect(registry.require('object_type').accepts_precondition('schema_document')).toBe(true);
+        expect(registry.require('object_type').accepts_postcondition('property_definition')).toBe(
+            true,
+        );
+        expect(registry.require('property_definition').property('type')?.options).toEqual([
+            'string',
+            'text',
+            'number',
+            'boolean',
+            'select',
+            'json',
+            'password',
+        ]);
+        expect(registry.require('connection_rule').property('entries')?.type).toBe('json');
+        expect(registry.require('export_mapping').property('properties')?.type).toBe('json');
+
+        for (const type of registry.palette_types()) {
+            expect(type.description.length).toBeGreaterThan(0);
+            expect(type.max_inputs + type.max_outputs).toBeGreaterThan(0);
+            expect(type.properties.length).toBeGreaterThan(0);
+        }
+    });
+
     it('returns every PAL object with a complete declaration', () => {
         const schema = create_schema_controller();
         schema.load_pal_example();

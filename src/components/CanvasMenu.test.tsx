@@ -42,6 +42,7 @@ describe('CanvasMenu', () => {
         expect(container.textContent).toContain('Default pipeline schema');
         expect(container.textContent).toContain('15 objects');
         expect(container.textContent).toContain('Load schema');
+        expect(container.textContent).toContain('Metaschema example');
         expect(container.textContent).toContain('PAL example');
         expect(container.textContent).toContain('Custom file');
         expect(require_button(container, 'Restore default')).toBeDefined();

@@ -6,6 +6,7 @@ import {
     pipeline_schema,
     type PipelineSchema,
 } from './object-type';
+import metaschema_source from '../examples/metaschema.yaml?raw';
 import pal_example_source from '../examples/pal-schema.yaml?raw';
 import { pluralize } from './format';
 
@@ -30,6 +31,7 @@ export interface SchemaController {
     status: () => string | null;
     load_text: (source: string, label?: string) => SchemaLoadResult;
     load_default: () => SchemaLoadResult;
+    load_metaschema_example: () => SchemaLoadResult;
     load_pal_example: () => SchemaLoadResult;
     clear_status: () => void;
 }
@@ -105,6 +107,10 @@ export function create_schema_controller(): SchemaController {
         return apply(object_type_registry, pipeline_schema, 'Default schema');
     }
 
+    function load_metaschema_example(): SchemaLoadResult {
+        return load_text(metaschema_source, 'Metaschema example schema');
+    }
+
     function load_pal_example(): SchemaLoadResult {
         return load_text(pal_example_source, 'PAL example schema');
     }
@@ -116,6 +122,7 @@ export function create_schema_controller(): SchemaController {
         status,
         load_text,
         load_default,
+        load_metaschema_example,
         load_pal_example,
         clear_status: () => {
             set_error(null);

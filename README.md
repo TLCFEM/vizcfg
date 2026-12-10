@@ -126,6 +126,32 @@ still exists are rebound, nodes with unknown types are removed with their
 links, and malformed documents leave the current library untouched. The
 bundled `src/examples/pal-schema.yaml` can be loaded as an example.
 
+### Schema metaschema
+
+Because the schema format is itself just a document with object types, it can
+be described in its own format. The bundled
+`src/examples/metaschema.yaml` does exactly that: load it from Settings →
+Object schema → "Metaschema example" and the palette exposes the constructs a
+schema can contain:
+
+- **Schema Document** — the envelope (`version`, `name`) that contains object
+  types.
+- **Object Type** — one entry in `objects`, with its type id, display name,
+  description, icon, color, and built-in flag.
+- **Slot Range** — an `inputs` or `outputs` capacity (`min`, `max`).
+- **Property Definition** — a `required` or `optional` field, including its
+  field type, default, options, and numeric bounds.
+- **Connection Rule** — a `precondition` or `postcondition` list with
+  wildcards and exclusions.
+- **Export Mapping** — the optional nested-export `path`, `omit` flag, and
+  property mapping.
+
+This is the metaclass/class/instance layering: the metaschema describes what a
+schema document may contain, a schema such as the PAL example declares the
+object types, and a pipeline configuration instantiates those types. The
+metaschema itself round-trips through the same parser and registry as any other
+schema, so it is not a separate validation path.
+
 `builtin.source` and `builtin.sink` are defined in code, excluded from the
 palette, and reserved as the exported entry and exit identifiers.
 
@@ -196,6 +222,7 @@ src/
 │   ├── config.ts            configuration parsing and serialization
 │   └── format.ts            shared count/noun formatting
 ├── examples/pal-schema.yaml
+├── examples/metaschema.yaml
 ├── schema/default-schema.yaml
 └── test/                    Vitest setup and factories
 ```

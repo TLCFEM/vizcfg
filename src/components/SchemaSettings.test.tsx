@@ -41,7 +41,13 @@ describe('SchemaSettings', () => {
         expect(container.textContent).toContain('Object schema');
         expect(container.textContent).toContain('Default pipeline schema');
         expect(container.textContent).toContain('Load schema');
-        expect([...select.options].map((option) => option.value)).toEqual(['', 'pal', 'custom']);
+        expect([...select.options].map((option) => option.value)).toEqual([
+            '',
+            'metaschema',
+            'pal',
+            'custom',
+        ]);
+        expect(select.textContent).toContain('Metaschema example');
         expect(select.textContent).toContain('PAL example');
         expect(select.textContent).toContain('Custom file');
         expect(file_input).not.toBeNull();
@@ -65,6 +71,24 @@ describe('SchemaSettings', () => {
         expect(schema.info().name).toBe('PAL search schema');
         expect(controller.add_node('input_stream', { x: 200, y: 200 })?.object_type.id).toBe(
             'input_stream',
+        );
+    });
+
+    it('loads the bundled metaschema when chosen from the dropdown', async () => {
+        const { container, schema, controller } = mount();
+
+        const select = schema_select(container);
+        select.value = 'metaschema';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        flush();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        flush();
+
+        expect(select.value).toBe('');
+        expect(schema.info().name).toBe('Schema metaschema');
+        expect(schema.info().object_count).toBe(6);
+        expect(controller.add_node('object_type', { x: 200, y: 200 })?.object_type.id).toBe(
+            'object_type',
         );
     });
 

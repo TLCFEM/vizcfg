@@ -55,18 +55,14 @@ export function create_palette_drag() {
         payload: PaletteDragPayload;
         start_x: number;
         start_y: number;
+        last_x: number;
+        last_y: number;
         pointer_id: number | undefined;
         dragging: boolean;
         ghost: HTMLDivElement | null;
     } | null = null;
-    let move_event: 'pointermove' | 'mousemove' = 'pointermove';
-    let up_event: 'pointerup' | 'mouseup' = 'pointerup';
 
-    function start(
-        payload: PaletteDragPayload,
-        event: PointerEvent | MouseEvent,
-        pointer_id?: number,
-    ): void {
+    function start(payload: PaletteDragPayload, event: PointerEvent | MouseEvent): void {
         if (typeof window === 'undefined') {
             return;
         }
@@ -76,23 +72,40 @@ export function create_palette_drag() {
             return;
         }
 
-        finish(0, 0, true);
+        // Browsers that support pointer events also deliver the compatibility
+        // mousedown for the same press. Treat it as part of the drag already in
+        // progress instead of cancelling and restarting it.
+        if (
+            active &&
+            !active.dragging &&
+            active.payload.type_id === payload.type_id &&
+            active.start_x === event.clientX &&
+            active.start_y === event.clientY
+        ) {
+            return;
+        }
 
-        const pointer_events = 'PointerEvent' in window;
-        move_event = pointer_events ? 'pointermove' : 'mousemove';
-        up_event = pointer_events ? 'pointerup' : 'mouseup';
+        finish(0, 0, true);
 
         active = {
             payload,
             start_x: event.clientX,
             start_y: event.clientY,
-            pointer_id: pointer_id ?? ('pointerId' in event ? event.pointerId : undefined),
+            last_x: event.clientX,
+            last_y: event.clientY,
+            pointer_id: 'pointerId' in event ? event.pointerId : undefined,
             dragging: false,
             ghost: null,
         };
 
-        window.addEventListener(move_event, handle_move as EventListener);
-        window.addEventListener(up_event, handle_up as EventListener);
+        // Both pointer and compatibility mouse events are observed. Some
+        // Firefox configurations ship the PointerEvent constructor without
+        // delivering pointer input, and duplicate events are cheap to ignore.
+        // Capture phase keeps elements from swallowing a release.
+        window.addEventListener('pointermove', handle_move as EventListener, true);
+        window.addEventListener('mousemove', handle_move as EventListener, true);
+        window.addEventListener('pointerup', handle_up as EventListener, true);
+        window.addEventListener('mouseup', handle_up as EventListener, true);
         window.addEventListener('pointercancel', handle_cancel);
         window.addEventListener('blur', handle_cancel);
         window.addEventListener('keydown', handle_key_down);
@@ -110,6 +123,14 @@ export function create_palette_drag() {
         ) {
             return;
         }
+
+        // A pointer move and its compatibility mouse move share coordinates.
+        if (event.clientX === active.last_x && event.clientY === active.last_y) {
+            return;
+        }
+
+        active.last_x = event.clientX;
+        active.last_y = event.clientY;
 
         const delta_x = event.clientX - active.start_x;
         const delta_y = event.clientY - active.start_y;
@@ -172,8 +193,10 @@ export function create_palette_drag() {
         }
 
         active = null;
-        window.removeEventListener(move_event, handle_move as EventListener);
-        window.removeEventListener(up_event, handle_up as EventListener);
+        window.removeEventListener('pointermove', handle_move as EventListener, true);
+        window.removeEventListener('mousemove', handle_move as EventListener, true);
+        window.removeEventListener('pointerup', handle_up as EventListener, true);
+        window.removeEventListener('mouseup', handle_up as EventListener, true);
         window.removeEventListener('pointercancel', handle_cancel);
         window.removeEventListener('blur', handle_cancel);
         window.removeEventListener('keydown', handle_key_down);

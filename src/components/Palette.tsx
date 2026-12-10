@@ -24,11 +24,7 @@ interface PaletteProps {
 interface PaletteNodeProps {
     node: PaletteNode;
     index_path: number[];
-    on_drag_start: (
-        payload: PaletteDragPayload,
-        event: PointerEvent | MouseEvent,
-        pointer_id?: number,
-    ) => void;
+    on_drag_start: (payload: PaletteDragPayload, event: PointerEvent | MouseEvent) => void;
 }
 
 function node_drag_payload(node: PaletteNode): PaletteDragPayload | null {
@@ -46,10 +42,6 @@ function node_drag_payload(node: PaletteNode): PaletteDragPayload | null {
     };
 }
 
-function has_pointer_events(): boolean {
-    return typeof window !== 'undefined' && 'PointerEvent' in window;
-}
-
 function PaletteTreeNode(props: PaletteNodeProps) {
     return (
         <TreeView.NodeProvider node={props.node} indexPath={props.index_path}>
@@ -63,19 +55,17 @@ function PaletteTreeNode(props: PaletteNodeProps) {
                                 { 'palette-item__body--multi': props.node.multi },
                             ]}
                             title={props.node.slot_summary}
+                            draggable="false"
+                            onDragStart={(event) => event.preventDefault()}
                             onPointerDown={(event) => {
                                 const payload = node_drag_payload(props.node);
                                 if (payload) {
-                                    props.on_drag_start(payload, event, event.pointerId);
+                                    props.on_drag_start(payload, event);
                                 }
                             }}
                             onMouseDown={(event) => {
-                                // Browsers without PointerEvent never fire the
-                                // handler above, so keep a mouse fallback.
-                                if (has_pointer_events()) {
-                                    return;
-                                }
-
+                                // Pointer browsers also emit mousedown for the
+                                // same press; the drag controller dedupes it.
                                 const payload = node_drag_payload(props.node);
                                 if (payload) {
                                     props.on_drag_start(payload, event);

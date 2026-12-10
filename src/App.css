@@ -1006,6 +1006,8 @@ button {
     border-radius: 9px;
     cursor: grab;
     touch-action: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
     user-select: none;
     transition:
         background 100ms ease,

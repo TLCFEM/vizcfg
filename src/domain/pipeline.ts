@@ -37,6 +37,29 @@ export interface SchemaUpdate {
  */
 export type RegistrySource = ObjectTypeRegistry | (() => ObjectTypeRegistry);
 
+/**
+ * Random suffix for generated node ids.
+ *
+ * `crypto.randomUUID` is only exposed in secure contexts. Opening the app from
+ * a LAN address (or a test harness on a non-secure origin) leaves it undefined
+ * in every browser, so fall back to `getRandomValues`, which works everywhere.
+ */
+function random_id_suffix(): string {
+    if (typeof crypto !== 'undefined') {
+        if (typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID().slice(0, 8);
+        }
+
+        if (typeof crypto.getRandomValues === 'function') {
+            const bytes = new Uint8Array(4);
+            crypto.getRandomValues(bytes);
+            return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+        }
+    }
+
+    return Math.random().toString(16).slice(2, 10).padEnd(8, '0');
+}
+
 export interface PipelineControllerOptions {
     /**
      * Evaluated reactively. When it returns false, feedback loops are allowed
@@ -203,7 +226,7 @@ export function create_pipeline_controller(
         };
 
         const node = new PipelineNode(
-            `${object_type.id}-${crypto.randomUUID().slice(0, 8)}`,
+            `${object_type.id}-${random_id_suffix()}`,
             object_type,
             next_label(type_id),
             position,

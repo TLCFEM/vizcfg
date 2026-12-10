@@ -180,6 +180,128 @@ describe('Palette', () => {
         window.removeEventListener(PALETTE_DRAG_END, listener);
     });
 
+    it('falls back to mouse events when pointer input is unavailable', () => {
+        const container = mount();
+        const item = container.querySelector<HTMLElement>('.palette-item__body')!;
+        const expected = object_type_registry.role_groups()[0].types[0];
+        const events: PaletteDragDetail[] = [];
+        const listener = (event: Event) => {
+            events.push((event as CustomEvent<PaletteDragDetail>).detail);
+        };
+        window.addEventListener(PALETTE_DRAG_END, listener);
+
+        item.dispatchEvent(
+            new MouseEvent('mousedown', {
+                bubbles: true,
+                button: 0,
+                clientX: 10,
+                clientY: 10,
+            }),
+        );
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 30 }));
+
+        expect(document.querySelector('.palette-drag-ghost')).not.toBeNull();
+
+        window.dispatchEvent(new MouseEvent('mouseup', { clientX: 240, clientY: 180 }));
+
+        expect(events).toHaveLength(1);
+        expect(events[0].type_id).toBe(expected.id);
+        expect(events[0].client_x).toBe(240);
+        expect(events[0].cancelled).toBe(false);
+
+        window.removeEventListener(PALETTE_DRAG_END, listener);
+    });
+
+    it('treats the compatibility mousedown as part of a pointer drag', () => {
+        const container = mount();
+        const item = container.querySelector<HTMLElement>('.palette-item__body')!;
+        const events: PaletteDragDetail[] = [];
+        const listener = (event: Event) => {
+            events.push((event as CustomEvent<PaletteDragDetail>).detail);
+        };
+        window.addEventListener(PALETTE_DRAG_END, listener);
+
+        item.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 10,
+                clientY: 10,
+                pointerId: 1,
+            }),
+        );
+        item.dispatchEvent(
+            new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }),
+        );
+
+        expect(document.querySelector('.palette-drag-ghost')).toBeNull();
+
+        window.dispatchEvent(
+            new PointerEvent('pointermove', { clientX: 40, clientY: 30, pointerId: 1 }),
+        );
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 30 }));
+        window.dispatchEvent(
+            new PointerEvent('pointerup', { clientX: 240, clientY: 180, pointerId: 1 }),
+        );
+        window.dispatchEvent(new MouseEvent('mouseup', { clientX: 240, clientY: 180 }));
+
+        expect(events).toHaveLength(1);
+        expect(events[0].cancelled).toBe(false);
+        expect(document.querySelector('.palette-drag-ghost')).toBeNull();
+
+        window.removeEventListener(PALETTE_DRAG_END, listener);
+    });
+
+    it('receives the release even when the drop target stops propagation', () => {
+        const container = mount();
+        const item = container.querySelector<HTMLElement>('.palette-item__body')!;
+        const events: PaletteDragDetail[] = [];
+        const listener = (event: Event) => {
+            events.push((event as CustomEvent<PaletteDragDetail>).detail);
+        };
+        window.addEventListener(PALETTE_DRAG_END, listener);
+
+        const blocker = document.createElement('div');
+        blocker.addEventListener('pointerup', (event) => event.stopPropagation());
+        document.body.append(blocker);
+
+        item.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 10,
+                clientY: 10,
+                pointerId: 1,
+            }),
+        );
+        window.dispatchEvent(
+            new PointerEvent('pointermove', { clientX: 40, clientY: 30, pointerId: 1 }),
+        );
+        blocker.dispatchEvent(
+            new PointerEvent('pointerup', {
+                bubbles: true,
+                clientX: 240,
+                clientY: 180,
+                pointerId: 1,
+            }),
+        );
+
+        expect(events).toHaveLength(1);
+        expect(events[0].cancelled).toBe(false);
+
+        window.removeEventListener(PALETTE_DRAG_END, listener);
+    });
+
+    it('suppresses the browser native drag so the pointer gesture stays in control', () => {
+        const container = mount();
+        const item = container.querySelector<HTMLElement>('.palette-item__body')!;
+        const event = new Event('dragstart', { bubbles: true, cancelable: true });
+
+        item.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(true);
+    });
+
     it('does not render built-in endpoint types', () => {
         const container = mount();
         const labels = [...container.querySelectorAll('.palette-item__text')].map(

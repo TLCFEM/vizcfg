@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { create_pipeline_controller } from './pipeline';
 import {
@@ -51,6 +51,24 @@ describe('pipeline controller state', () => {
         flush();
 
         expect(controller.nodes()).toEqual([]);
+    });
+
+    it('generates ids without randomUUID on insecure origins', () => {
+        vi.stubGlobal('crypto', {
+            getRandomValues(bytes: Uint8Array) {
+                bytes.set([0xde, 0xad, 0xbe, 0xef]);
+                return bytes;
+            },
+        });
+
+        try {
+            const controller = create_controller();
+            const map = add(controller, 'map', 400, 100)!;
+
+            expect(map.id).toBe('map-deadbeef');
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('creates configured nodes with default values', () => {

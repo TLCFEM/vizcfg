@@ -47,13 +47,15 @@ Vite listens on port `3000` and on all interfaces (`host: true`).
 - **Workspace panel** — top-right and collapsible. Groups the pipeline actions
   (Export YAML, Tidy up, Reset) with the object-schema controls: load the PAL
   example, upload a custom YAML/JSON file from the device, or restore the
-  bundled default.
+  bundled default. The export dialog offers the native **Graph** document and
+  a **Nested** document that follows the schema's export mapping.
 - **Settings** — topbar button for theme, snapping, horizontal/vertical
   routing, animated data flow, and acyclic enforcement.
 - **Inspector** — opens directly below the workspace panel and edits the
   selected object's name and schema-defined fields. Object cards show every
-  configured field in a compact grid; hover the issue badge to read the
-  validation messages.
+  configured field in a compact grid; the issue badge has a dedicated row that
+  is reserved even when the object is valid, so validation never changes the
+  card height. Hover the badge to read the validation messages.
 - **Connection toolbar** — three modes:
     - **Arrange** — drag or select objects, select links, and delete links.
     - **Link** — click an output, then a compatible input.
@@ -98,6 +100,25 @@ a type, and bare names are explicit allow-list entries. A list containing only
 exclusions means "everything except these types"; omitting the field accepts
 everything. For example, `['*', '~fft']` accepts every neighbour except the
 FFT object type.
+
+The optional `export` block describes where a type appears in the nested YAML
+mode. `path` is the section tree, `properties` remaps or omits serialized
+fields, and a mapping may scale numeric values. Types without a path fall back
+to a top-level section named after their type, while `omit: true` excludes the
+type from nested output:
+
+```yaml
+export:
+    path: search_orchestrator.tdr.peak_finder
+    properties:
+        implementation: implementation.type
+        threshold_strategy: threshold.strategy
+        threshold_value: threshold.value
+        debug_only: null
+        ram_budget_mb:
+            path: limits.bytes
+            multiply: 1048576
+```
 
 Schemas can also be uploaded at runtime through Settings. An upload is parsed
 and fully validated before it replaces the active library; nodes whose type id
@@ -206,6 +227,17 @@ edges:
 JSON values inside `json` fields are parsed when valid; malformed text is kept
 so it remains visible and fixable. `config_to_json` provides the same shape as
 JSON for programmatic use.
+
+The export dialog has two modes:
+
+- **Graph** emits the flat `nodes`/`edges` document shown above. It is the
+  studio's native format and is what **Import config** reads back.
+- **Nested** walks the object types' optional `export` mappings and builds a
+  section tree such as `search_orchestrator.dedispersion.input_stream` or
+  `search_orchestrator.tdr.fft`. The bundled PAL schema uses this mapping to
+  write documents compatible with existing nested PAL configuration files. A
+  type without an explicit path becomes a top-level section named after the
+  type, and duplicate exact paths are emitted as a list.
 
 The **Import config** button accepts the same YAML or JSON shape and rebuilds
 the canvas from it. Nodes are recreated from the active object schema, links

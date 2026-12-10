@@ -7,18 +7,16 @@
  * layout spacing stay aligned with the rendered card.
  */
 export const PIPELINE_NODE_WIDTH = 228;
-export const PIPELINE_NODE_HEIGHT = 132;
+/** Base card height, including the always-present issue row. */
+export const PIPELINE_NODE_HEIGHT = 152;
 
-const NODE_CHROME_HEIGHT = 58;
+/** Header, padding, and the reserved issue row. */
+const NODE_CHROME_HEIGHT = 78;
 const PARAMETER_ROW_HEIGHT = 14.7;
 
 export function card_height_for_parameter_count(count: number): number {
-    if (count <= 0) {
-        return PIPELINE_NODE_HEIGHT;
-    }
-
     return Math.max(
         PIPELINE_NODE_HEIGHT,
-        Math.ceil(NODE_CHROME_HEIGHT + PARAMETER_ROW_HEIGHT * Math.trunc(count)),
+        Math.ceil(NODE_CHROME_HEIGHT + PARAMETER_ROW_HEIGHT * Math.max(0, Math.trunc(count))),
     );
 }

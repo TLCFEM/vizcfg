@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { parse as parse_yaml } from 'yaml';
-import { config_to_json, config_to_yaml, generate_config, parse_pipeline_config } from './config';
+import {
+    EXPORT_FORMATS,
+    config_to_json,
+    config_to_yaml,
+    generate_config,
+    generate_nested_config,
+    nested_config_to_yaml,
+    parse_pipeline_config,
+} from './config';
 import { make_edge, make_node, make_type } from '../test/factories';
+import { ObjectTypeRegistry, parse_pipeline_schema } from './object-type';
+import pal_schema_source from '../examples/pal-schema.yaml?raw';
 
 const source_type = make_type({
     type: 'source',
@@ -215,5 +225,231 @@ edges:
                 'dangling.yaml',
             ),
         ).toThrow('references a missing node');
+    });
+});
+
+describe('export formats', () => {
+    it('names the graph and nested modes without vendor-specific labels', () => {
+        expect(EXPORT_FORMATS.map((option) => option.id)).toEqual(['graph', 'nested']);
+        expect(EXPORT_FORMATS.map((option) => option.label)).toEqual(['Graph', 'Nested']);
+    });
+});
+
+describe('generate_nested_config', () => {
+    const source_type = make_type({
+        type: 'source',
+        export: {
+            path: 'search_orchestrator.dedispersion.input_stream',
+            properties: {
+                format: null,
+                apply_scloffs: 'psrfits.apply_scloffs',
+            },
+        },
+        required: [
+            { name: 'block_size', type: 'number' },
+            { name: 'format', type: 'select' },
+        ],
+        optional: [{ name: 'apply_scloffs', type: 'boolean' }],
+        inputs: { min: 0, max: 0 },
+        outputs: { min: 0, max: 1 },
+    });
+
+    const transform_type = make_type({
+        type: 'transform',
+        export: {
+            path: 'search_orchestrator.tdr',
+            properties: {
+                implementation: 'implementation.type',
+                budget: { path: 'limits.bytes', multiply: 1048576 },
+            },
+        },
+        required: [
+            { name: 'implementation', type: 'string' },
+            { name: 'budget', type: 'number' },
+        ],
+    });
+
+    it('maps object paths and property destinations', () => {
+        const source = make_node(
+            'source-1',
+            source_type,
+            { x: 0, y: 0 },
+            {
+                block_size: 65536,
+                format: 'psrfits',
+                apply_scloffs: false,
+            },
+        );
+        const transform = make_node(
+            'transform-1',
+            transform_type,
+            { x: 200, y: 0 },
+            {
+                implementation: 'cpu_dedisp',
+                budget: 4,
+            },
+        );
+
+        const config = generate_nested_config([source, transform], []);
+
+        expect(config).toEqual({
+            search_orchestrator: {
+                dedispersion: {
+                    input_stream: {
+                        block_size: 65536,
+                        psrfits: { apply_scloffs: false },
+                    },
+                },
+                tdr: {
+                    implementation: { type: 'cpu_dedisp' },
+                    limits: { bytes: 4194304 },
+                },
+            },
+        });
+    });
+
+    it('falls back to a type-named section and keeps duplicate instances', () => {
+        const first = make_node('map-1', map_type, { x: 0, y: 0 }, { expression: 'first' });
+        const second = make_node('map-2', map_type, { x: 200, y: 0 }, { expression: 'second' });
+
+        expect(generate_nested_config([first, second], [])).toEqual({
+            map: [{ expression: 'first' }, { expression: 'second' }],
+        });
+    });
+
+    it('skips built-in endpoints and omitted types', () => {
+        const builtin = make_node(
+            'source',
+            make_type({
+                type: 'builtin.source',
+                builtin: true,
+                inputs: { min: 0, max: 0 },
+                outputs: { min: 0, max: 1 },
+            }),
+        );
+        const omitted = make_node(
+            'sink',
+            make_type({
+                type: 'candidate_sink',
+                export: { omit: true },
+            }),
+            { x: 100, y: 0 },
+            { expression: 'ignored' },
+        );
+
+        expect(generate_nested_config([builtin, omitted], [])).toEqual({});
+    });
+
+    it('serializes nested YAML with four-space indentation', () => {
+        const source = make_node(
+            'source-1',
+            source_type,
+            { x: 0, y: 0 },
+            {
+                block_size: 65536,
+                apply_scloffs: true,
+            },
+        );
+
+        const yaml = nested_config_to_yaml(generate_nested_config([source], []));
+        const parsed = parse_yaml(yaml);
+
+        expect(yaml).toContain('\n    dedispersion:');
+        expect(yaml).toContain('\n        input_stream:');
+        expect(parsed).toEqual({
+            search_orchestrator: {
+                dedispersion: {
+                    input_stream: {
+                        block_size: 65536,
+                        psrfits: { apply_scloffs: true },
+                    },
+                },
+            },
+        });
+    });
+});
+
+describe('nested export with the PAL example schema', () => {
+    const registry = new ObjectTypeRegistry(parse_pipeline_schema(pal_schema_source));
+
+    function pal_node(id: string, type: string) {
+        const object_type = registry.require(type);
+        return make_node(id, object_type, { x: 0, y: 0 }, object_type.create_default_properties());
+    }
+
+    it('writes the nested orchestrator sections used by existing configs', () => {
+        const nodes = [
+            pal_node('orchestrator', 'search_orchestrator'),
+            pal_node('input', 'input_stream'),
+            pal_node('dedispersion', 'dedispersion'),
+            pal_node('aggregator', 'dm_trial_aggregator'),
+            pal_node('tdr', 'tdr_pipeline'),
+            pal_node('fft', 'fft'),
+            pal_node('resampler', 'resampler'),
+            pal_node('spectrum', 'spectrum_former'),
+            pal_node('harmonics', 'harmonic_sum'),
+            pal_node('peak', 'peak_finder'),
+            pal_node('fold', 'harmonic_fold_distiller'),
+            pal_node('dm', 'dm_resamp_distiller'),
+            pal_node('candidates', 'candidate_sink'),
+        ];
+
+        const config = generate_nested_config(nodes, []);
+
+        expect(config).toMatchObject({
+            search_orchestrator: {
+                allow_incomplete_segments: true,
+                aggregator: {
+                    store_type: 'ram',
+                    fast_storage_path: './dm_trials.dat',
+                    max_ram_bytes: 4294967296,
+                },
+                dedispersion: {
+                    input_stream: {
+                        block_size: 524288,
+                        psrfits: {
+                            apply_scloffs: true,
+                            apply_channel_weights: true,
+                        },
+                    },
+                    dedispersion: {
+                        implementation: { type: 'libdedisp_dedisp' },
+                        streaming: true,
+                        dm_range: { start: 0, stop: 100, step: 0.5 },
+                    },
+                },
+                tdr: {
+                    backend: 'cuda',
+                    dm_batch_size: 32,
+                    fft: { implementation: { type: 'cufft' } },
+                    resampler: {
+                        implementation: { type: 'cuda_resampler' },
+                        interpolation: 'nearest',
+                    },
+                    spectrum_former: {
+                        implementation: { type: 'cuda_spectrum_former' },
+                        mode: 'max',
+                    },
+                    harmonic_sum: {
+                        implementation: { type: 'cuda_hsum_brute_force' },
+                        nh: 4,
+                    },
+                    peak_finder: {
+                        implementation: { type: 'cuda_peak_finder' },
+                        threshold: { strategy: 'gamma_far' },
+                    },
+                    harmonic_fold_distiller: {
+                        implementation: { type: 'cpu_harmonic_fold_distiller' },
+                    },
+                    dm_resamp_distiller: {
+                        implementation: { type: 'cpu_dm_resamp_distiller' },
+                    },
+                },
+            },
+        });
+
+        const orchestrator = config.search_orchestrator as Record<string, unknown>;
+        expect(orchestrator.candidate_sink).toBeUndefined();
+        expect((orchestrator.tdr as Record<string, unknown>).fft).not.toHaveProperty('normalize');
     });
 });

@@ -15,7 +15,12 @@ import {
     type ConnectionValidation,
     type Edge,
 } from './graph';
-import { generate_config, type PipelineConfig } from './config';
+import {
+    generate_config,
+    generate_nested_config,
+    type NestedPipelineConfig,
+    type PipelineConfig,
+} from './config';
 import { pluralize } from './format';
 import { tidy_layout } from './layout';
 
@@ -115,6 +120,7 @@ export interface PipelineController {
     tidy_up: () => void;
     reset: () => void;
     export_config: () => PipelineConfig;
+    export_nested_config: () => NestedPipelineConfig;
     load_config: (config: PipelineConfig) => ConfigLoadResult;
     apply_schema: (registry?: ObjectTypeRegistry) => SchemaUpdate;
 }
@@ -516,6 +522,10 @@ export function create_pipeline_controller(
         return generate_config(pipeline_name(), nodes(), deduplicate_edges(edges()));
     }
 
+    function export_nested_config(): NestedPipelineConfig {
+        return generate_nested_config(nodes(), deduplicate_edges(edges()));
+    }
+
     /**
      * Reconcile the canvas with the active registry after a schema load.
      * Instances whose type id still exists are rebound to the new definition so
@@ -589,6 +599,7 @@ export function create_pipeline_controller(
         tidy_up,
         reset,
         export_config,
+        export_nested_config,
         load_config,
         apply_schema,
     };

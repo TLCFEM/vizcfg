@@ -4,11 +4,20 @@
 # complete, but the library deliberately does not model every PAL option. Load
 # it from Settings → Object schema → "Load PAL example", or upload the file as a
 # schema. The resulting objects can be wired into a pipeline resembling
-# peasoup2/examples/pal_search_cuda_libdedisp.yaml.
+# peasoup2/examples/pal_search_cuda_libdedisp.yaml. Each object also declares
+# an `export` mapping so the Nested YAML mode writes the orchestrator section
+# tree used by existing PAL configurations.
 version: 1
 name: PAL search schema
 objects:
     - type: input_stream
+      export:
+          path: search_orchestrator.dedispersion.input_stream
+          properties:
+              format: null
+              file_glob: null
+              apply_scloffs: psrfits.apply_scloffs
+              apply_channel_weights: psrfits.apply_channel_weights
       name: Input Stream
       description: Read PSRFITS or filterbank observations and stream blocks into the dedispersion pipeline.
       icon: ⇣
@@ -50,6 +59,8 @@ objects:
             description: Observation files consumed by the stream.
 
     - type: search_orchestrator
+      export:
+          path: search_orchestrator
       name: Search Orchestrator
       description: Segment the observation and fan dedispersed trials into the configured search pipelines.
       icon: ◈
@@ -91,6 +102,8 @@ objects:
             description: Range-based segmentation (length and overlap).
 
     - type: dedispersion_plan
+      export:
+          path: search_orchestrator.dedispersion.dedispersion_plan
       name: Dedispersion Plan
       description: Describe the coherent and incoherent DM trial grid.
       icon: ⋮
@@ -140,6 +153,10 @@ objects:
             step: 1
 
     - type: injector
+      export:
+          path: search_orchestrator.dedispersion.injector
+          properties:
+              implementation: implementation.type
       name: Injector
       description: Inject known pulsars or noise into the input stream for end-to-end tests.
       icon: ✚
@@ -187,6 +204,10 @@ objects:
             description: Array of injected pulsar descriptions.
 
     - type: bandflip
+      export:
+          path: search_orchestrator.dedispersion.bandflip
+          properties:
+              implementation: implementation.type
       name: Bandflip
       description: Flip the frequency axis before dedispersion.
       icon: ⇅
@@ -219,6 +240,15 @@ objects:
             step: 0.1
 
     - type: rfi_mitigation
+      export:
+          path: search_orchestrator.dedispersion.rfi_mitigation
+          properties:
+              implementation: implementation.type
+              chain: implementation.chain
+              mode: implementation.mode
+              threshold_freq: implementation.threshold_freq
+              threshold_time: implementation.threshold_time
+              threshold_sigma: implementation.threshold_sigma
       name: RFI Mitigation
       description: Run a chain of RFI transforms over each block.
       icon: ◇
@@ -268,6 +298,14 @@ objects:
             step: 0.1
 
     - type: file_writer
+      export:
+          path: search_orchestrator.dedispersion.file_writer
+          properties:
+              nbits: output.nbits
+              max_spectra_per_file: output.max_spectra_per_file
+              sigma_range: output.quantisation.sigma_range
+              stats_mode: output.quantisation.stats_mode
+              output_format: null
       name: File Writer
       description: Write cleaned or dedispersed time-frequency blocks to disk.
       icon: ▥
@@ -317,6 +355,14 @@ objects:
             options: [sigproc, psrfits, hdf5]
 
     - type: dedispersion
+      export:
+          path: search_orchestrator.dedispersion.dedispersion
+          properties:
+              implementation: implementation.type
+              dm_start: dm_range.start
+              dm_end: dm_range.stop
+              dm_step: dm_range.step
+              chunk_size: null
       name: Dedispersion
       description: Dedisperse the input stream into DM trials.
       icon: ⇉
@@ -377,6 +423,13 @@ objects:
             step: 1
 
     - type: dm_trial_aggregator
+      export:
+          path: search_orchestrator.aggregator
+          properties:
+              path: fast_storage_path
+              ram_budget_mb:
+                  path: max_ram_bytes
+                  multiply: 1048576
       name: DM Trial Aggregator
       description: Store dedispersed DM trials for one or more search pipelines.
       icon: ▦
@@ -408,6 +461,8 @@ objects:
             step: 128
 
     - type: tdr_pipeline
+      export:
+          path: search_orchestrator.tdr
       name: TDR Search Pipeline
       description: Time-domain acceleration search over dedispersed trials.
       icon: ⏱
@@ -449,6 +504,11 @@ objects:
             default: false
 
     - type: fft
+      export:
+          path: search_orchestrator.tdr.fft
+          properties:
+              implementation: implementation.type
+              normalize: null
       name: FFT
       description: Transform each trial to the Fourier domain.
       icon: ∿
@@ -474,6 +534,12 @@ objects:
             default: false
 
     - type: deredden
+      export:
+          path: search_orchestrator.tdr.deredden
+          properties:
+              implementation: implementation.type
+              boundary_5_freq: implementation.boundary_5_freq
+              boundary_25_freq: implementation.boundary_25_freq
       name: Deredden
       description: Suppress red noise and low-frequency leakage in the spectrum.
       icon: ◑
@@ -509,6 +575,10 @@ objects:
             step: 0.01
 
     - type: resampler
+      export:
+          path: search_orchestrator.tdr.resampler
+          properties:
+              implementation: implementation.type
       name: Resampler
       description: Resample the Fourier spectrum to each acceleration trial.
       icon: ⇋
@@ -539,6 +609,13 @@ objects:
             default: '["a,0.0","a,1.0","a,-1.0"]'
 
     - type: resampling_plan
+      export:
+          path: search_orchestrator.tdr.resampling_plan
+          properties:
+              acc_lo: default.acc_lo
+              acc_hi: default.acc_hi
+              tol: default.tol
+              pulse_width: default.pulse_width
       name: Resampling Plan
       description: Accelerations and tolerances used by the resampler.
       icon: ⌁
@@ -582,6 +659,10 @@ objects:
             step: 0.001
 
     - type: spectrum_former
+      export:
+          path: search_orchestrator.tdr.spectrum_former
+          properties:
+              implementation: implementation.type
       name: Spectrum Former
       description: Combine Fourier harmonics into a search spectrum.
       icon: ≋
@@ -607,6 +688,10 @@ objects:
             options: [max, interbin, sum]
 
     - type: harmonic_sum
+      export:
+          path: search_orchestrator.tdr.harmonic_sum
+          properties:
+              implementation: implementation.type
       name: Harmonic Sum
       description: Sum harmonics to improve sensitivity to narrow pulses.
       icon: Σ
@@ -634,6 +719,15 @@ objects:
             step: 1
 
     - type: peak_finder
+      export:
+          path: search_orchestrator.tdr.peak_finder
+          properties:
+              implementation: implementation.type
+              threshold_strategy: threshold.strategy
+              threshold_value: threshold.value
+              target_far: threshold.target_far
+              low_clip: threshold.low_clip
+              high_clip: threshold.high_clip
       name: Peak Finder
       description: Detect candidate peaks in the search spectrum.
       icon: ▲
@@ -706,6 +800,10 @@ objects:
             step: 0.01
 
     - type: harmonic_fold_distiller
+      export:
+          path: search_orchestrator.tdr.harmonic_fold_distiller
+          properties:
+              implementation: implementation.type
       name: Harmonic Fold Distiller
       description: Fold and cluster candidates across harmonics.
       icon: ⊛
@@ -738,6 +836,10 @@ objects:
             step: 1
 
     - type: dm_resamp_distiller
+      export:
+          path: search_orchestrator.tdr.dm_resamp_distiller
+          properties:
+              implementation: implementation.type
       name: DM Resample Distiller
       description: Merge candidates that are consistent under DM and frequency tolerance.
       icon: ⊘
@@ -783,6 +885,8 @@ objects:
             step: 1
 
     - type: ffa_pipeline
+      export:
+          path: search_orchestrator.ffa
       name: FFA Search Pipeline
       description: Fast-folding search over the dedispersed stream.
       icon: ⟳
@@ -809,6 +913,10 @@ objects:
             step: 1
 
     - type: ffa_whitening
+      export:
+          path: search_orchestrator.ffa.whitening
+          properties:
+              implementation: implementation.type
       name: FFA Whitening
       description: Whiten the time series before the FFA transform.
       icon: ◌
@@ -840,6 +948,10 @@ objects:
             default: true
 
     - type: ffa
+      export:
+          path: search_orchestrator.ffa.ffa
+          properties:
+              implementation: implementation.type
       name: FFA Transform
       description: Fold the stream over a range of trial periods.
       icon: ⟲
@@ -891,6 +1003,11 @@ objects:
             step: 1
 
     - type: ffa_peak_finder
+      export:
+          path: search_orchestrator.ffa.peak_finder
+          properties:
+              implementation: implementation.type
+              prominence: implementation.prominence
       name: FFA Peak Finder
       description: Find and peel peaks from FFA period profiles.
       icon: ⛰
@@ -935,6 +1052,10 @@ objects:
             step: 0.1
 
     - type: ffa_width_distiller
+      export:
+          path: search_orchestrator.ffa.ffa_width_distiller
+          properties:
+              implementation: implementation.type
       name: FFA Width Distiller
       description: Merge FFA detections that share a width.
       icon: ⊞
@@ -960,6 +1081,10 @@ objects:
             default: true
 
     - type: ffa_dm_distiller
+      export:
+          path: search_orchestrator.ffa.ffa_dm_distiller
+          properties:
+              implementation: implementation.type
       name: FFA DM Distiller
       description: Cluster FFA detections across DM and period.
       icon: ⊠
@@ -1009,6 +1134,8 @@ objects:
             step: 1.0e-5
 
     - type: fdaj_pipeline
+      export:
+          path: search_orchestrator.fdaj
       name: FDAJ Search Pipeline
       description: Fourier-domain acceleration and jerk search over dedispersed trials.
       icon: ∿
@@ -1042,6 +1169,10 @@ objects:
             step: 1
 
     - type: fourier_resampler
+      export:
+          path: search_orchestrator.fdaj.fourier_resampler
+          properties:
+              implementation: implementation.type
       name: Fourier Resampler
       description: Resample the spectrum over the (z, w) trial grid for FDAJ.
       icon: ⇌
@@ -1101,6 +1232,10 @@ objects:
             step: 1
 
     - type: fourier_harmonic_sum
+      export:
+          path: search_orchestrator.fdaj.fourier_harmonic_sum
+          properties:
+              implementation: implementation.type
       name: Fourier Harmonic Sum
       description: Sum Fourier harmonics for the FDAJ search.
       icon: Σ
@@ -1128,6 +1263,8 @@ objects:
             step: 1
 
     - type: candidate_sink
+      export:
+          omit: true
       name: Candidate Sink
       description: Write distilled candidate lists to disk.
       icon: ▣

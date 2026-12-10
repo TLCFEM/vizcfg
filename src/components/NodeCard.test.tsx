@@ -208,6 +208,19 @@ describe('NodeCard', () => {
         expect(card.classList.contains('is-link-source')).toBe(true);
     });
 
+    it('reserves an issue row without changing the card height', () => {
+        const clean = mount();
+        const invalid = mount({
+            issues: [{ key: 'expression', message: 'Expression is required.' }],
+        });
+
+        expect(clean.container.querySelector('.node-card__issue')).not.toBeNull();
+        expect(clean.container.querySelector('.node-card__warning')).toBeNull();
+        expect(invalid.container.querySelector('.node-card__warning')).not.toBeNull();
+        expect(invalid.card.style.height).toBe(clean.card.style.height);
+        expect(invalid.card.style.height).toBe(`${clean.node.card_height}px`);
+    });
+
     it('summarizes issues and marks the card invalid', () => {
         const issues = [
             { key: 'expression', message: 'Expression is required.' },

@@ -182,8 +182,10 @@ export default function NodeCard(props: NodeCardProps) {
                     </For>
                 </div>
             </Show>
-            <Show when={issues().length > 0}>
-                <div class="node-card__issue">
+            {/* The row is always rendered so adding an issue never changes the
+             * card height; the chip itself only appears when there is one. */}
+            <div class="node-card__issue">
+                <Show when={issues().length > 0}>
                     <div
                         class="node-card__warning"
                         tabindex="0"
@@ -199,8 +201,8 @@ export default function NodeCard(props: NodeCardProps) {
                             )}
                         </For>
                     </div>
-                </div>
-            </Show>
+                </Show>
+            </div>
             <Show when={input_slots() > 0}>
                 <For each={slot_positions(input_slots(), props.input_links)}>
                     {(entry) => (

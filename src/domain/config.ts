@@ -16,6 +16,38 @@ export interface PipelineConfig {
     edges: Array<{ from: string; to: string }>;
 }
 
+/** A nested document tree, ready for YAML serialization. */
+export type NestedPipelineConfig = Record<string, unknown>;
+
+export type ExportFormat = 'graph' | 'nested';
+
+export interface ExportFormatOption {
+    id: ExportFormat;
+    label: string;
+    description: string;
+    filename: string;
+}
+
+/**
+ * The two YAML shapes the studio can write. "Graph" is the native flat
+ * document; "Nested" builds sections from the schema's optional export
+ * mapping, which is how existing nested configuration files are laid out.
+ */
+export const EXPORT_FORMATS: readonly ExportFormatOption[] = [
+    {
+        id: 'graph',
+        label: 'Graph',
+        description: 'Flat nodes and edges in the studio native format.',
+        filename: 'pipeline.yaml',
+    },
+    {
+        id: 'nested',
+        label: 'Nested',
+        description: 'Nested sections for existing configuration layouts.',
+        filename: 'pipeline-nested.yaml',
+    },
+];
+
 export function generate_config(
     name: string,
     nodes: PipelineNode[],
@@ -39,6 +71,139 @@ export function config_to_yaml(config: PipelineConfig): string {
 
 export function config_to_json(config: PipelineConfig): string {
     return JSON.stringify(config, null, 4);
+}
+
+/** Write a value into a nested record, creating intermediate objects. */
+function set_path(target: Record<string, unknown>, path: readonly string[], value: unknown): void {
+    let current = target;
+
+    for (let index = 0; index < path.length - 1; index += 1) {
+        const key = path[index];
+        const next = current[key];
+
+        if (is_record(next)) {
+            current = next;
+            continue;
+        }
+
+        const created: Record<string, unknown> = {};
+        current[key] = created;
+        current = created;
+    }
+
+    current[path[path.length - 1]] = value;
+}
+
+function merge_records(target: Record<string, unknown>, source: Record<string, unknown>): void {
+    for (const [key, value] of Object.entries(source)) {
+        const current = target[key];
+
+        if (is_record(current) && is_record(value)) {
+            merge_records(current, value);
+        } else {
+            target[key] = value;
+        }
+    }
+}
+
+/**
+ * Insert one object's properties at its section path. A path first created as
+ * a parent container merges with its owner; a second object at the same exact
+ * path becomes a list so no configured object is lost.
+ */
+function insert_section(
+    document: NestedPipelineConfig,
+    path: readonly string[],
+    properties: Record<string, unknown>,
+    written_paths: Set<string>,
+): void {
+    let current = document;
+
+    for (let index = 0; index < path.length - 1; index += 1) {
+        const key = path[index];
+        const next = current[key];
+
+        if (is_record(next)) {
+            current = next;
+            continue;
+        }
+
+        const created: Record<string, unknown> = {};
+        current[key] = created;
+        current = created;
+    }
+
+    const key = path[path.length - 1];
+    const path_id = path.join('\u0000');
+    const existing = current[key];
+
+    if (existing === undefined) {
+        current[key] = properties;
+        written_paths.add(path_id);
+    } else if (!written_paths.has(path_id) && is_record(existing)) {
+        // The section was created while inserting a child, so this is the
+        // first object that actually owns it.
+        merge_records(existing, properties);
+        written_paths.add(path_id);
+    } else if (Array.isArray(existing)) {
+        existing.push(properties);
+    } else {
+        current[key] = [existing, properties];
+    }
+}
+
+function export_properties(node: PipelineNode): Record<string, unknown> {
+    const output: Record<string, unknown> = {};
+    const mappings = node.object_type.export_properties;
+
+    for (const [name, value] of Object.entries(node.serialized_properties())) {
+        const mapping = mappings.get(name);
+
+        if (mapping) {
+            if (mapping.path === null) {
+                continue;
+            }
+            const mapped =
+                typeof value === 'number' && mapping.multiply !== 1
+                    ? value * mapping.multiply
+                    : value;
+            set_path(output, mapping.path, mapped);
+            continue;
+        }
+
+        set_path(output, [name], value);
+    }
+
+    return output;
+}
+
+/**
+ * Build a nested configuration tree. Object types may declare a section path
+ * and per-property destinations in their schema; unconfigured types fall back
+ * to a section named after the type. Built-in entry/exit objects and types
+ * marked `export.omit` are skipped.
+ */
+export function generate_nested_config(
+    nodes: PipelineNode[],
+    edges: Edge[] = [],
+): NestedPipelineConfig {
+    const document: NestedPipelineConfig = {};
+    const written_paths = new Set<string>();
+
+    for (const node of topological_order(nodes, edges)) {
+        if (node.is_builtin || node.object_type.export_omit) {
+            continue;
+        }
+
+        const path = node.object_type.export_path ?? [node.object_type.id];
+        insert_section(document, path, export_properties(node), written_paths);
+    }
+
+    return document;
+}
+
+export function nested_config_to_yaml(config: NestedPipelineConfig): string {
+    return stringify_yaml(config, { indent: 4, lineWidth: 0 });
 }
 
 function is_record(value: unknown): value is Record<string, unknown> {

@@ -524,6 +524,54 @@ describe('schema validation', () => {
             ),
         ).toThrow('Duplicate field "x" in object type "test".');
     });
+
+    it('normalizes nested export paths and property mappings', () => {
+        const object_type = create_object_type(
+            make_schema({
+                export: {
+                    path: 'search_orchestrator.tdr',
+                    properties: {
+                        implementation: 'implementation.type',
+                        budget: { path: 'limits.bytes', multiply: 1048576 },
+                        ignored: null,
+                    },
+                },
+            }),
+        );
+
+        expect(object_type.export_path).toEqual(['search_orchestrator', 'tdr']);
+        expect(object_type.export_properties.get('implementation')).toEqual({
+            path: ['implementation', 'type'],
+            multiply: 1,
+        });
+        expect(object_type.export_properties.get('budget')).toEqual({
+            path: ['limits', 'bytes'],
+            multiply: 1048576,
+        });
+        expect(object_type.export_properties.get('ignored')).toEqual({
+            path: null,
+            multiply: 1,
+        });
+    });
+
+    it('rejects malformed nested export mappings', () => {
+        expect(() => register(make_schema({ export: { path: '   ' } }))).toThrow(
+            'Object type "test" export.path must be a non-empty path.',
+        );
+        expect(() =>
+            register(make_schema({ export: { path: ['search_orchestrator', ''] } })),
+        ).toThrow('Object type "test" export.path must contain non-empty path segments.');
+        expect(() => register(make_schema({ export: { properties: { value: '' } } }))).toThrow(
+            'Object type "test" export.properties.value must be a non-empty path.',
+        );
+        expect(() =>
+            register(
+                make_schema({
+                    export: { properties: { value: { path: 'value', multiply: Number.NaN } } },
+                }),
+            ),
+        ).toThrow('Object type "test" export.properties.value.multiply must be a number.');
+    });
 });
 
 describe('ObjectTypeRegistry', () => {

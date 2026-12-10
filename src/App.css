@@ -670,10 +670,12 @@ button {
 
 .node-card {
     position: absolute;
+    display: flex;
+    flex-direction: column;
     width: 228px;
     /* Base size; NodeCard sets the inline height from domain/dimensions.ts so
      * tall parameter lists stay visible. Keep this in sync as a fallback. */
-    height: 132px;
+    height: 152px;
     padding: 12px 14px 11px 17px;
     border: 1px solid var(--border-strong);
     border-radius: 14px;
@@ -919,11 +921,6 @@ button {
     margin-top: 7px;
 }
 
-.node-card.is-invalid .node-card__param:last-child {
-    /* Keep the bottom-right corner clear for the issue badge. */
-    padding-right: 88px;
-}
-
 .node-card__param {
     display: flex;
     gap: 4px;
@@ -951,11 +948,16 @@ button {
     white-space: nowrap;
 }
 
+/* A dedicated, always-present row below the parameters. Pushing it to the
+ * bottom with the automatic margin keeps the chip clear of the field list. */
 .node-card__issue {
-    position: absolute;
-    right: 12px;
-    bottom: 8px;
+    position: relative;
     z-index: 1;
+    display: flex;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    min-height: 16px;
+    margin-top: auto;
 }
 
 .node-card__warning {
@@ -2267,6 +2269,75 @@ body.is-palette-dragging * {
 
 .settings-schema__message--error {
     color: var(--danger-text);
+}
+
+.export-formats {
+    margin: 0 0 14px;
+    padding: 0;
+    border: 0;
+}
+
+.export-formats__legend {
+    margin-bottom: 6px;
+    padding: 0;
+    color: var(--text-faint);
+    font-size: 9px;
+    font-weight: 650;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+
+.export-formats__options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.export-format {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-inset);
+    cursor: pointer;
+    transition:
+        border-color 120ms ease,
+        background 120ms ease;
+}
+
+.export-format:hover {
+    border-color: var(--border-strong);
+}
+
+.export-format.is-active {
+    border-color: rgba(56, 189, 248, 0.62);
+    background: rgba(56, 189, 248, 0.08);
+}
+
+.export-format input {
+    margin: 2px 0 0;
+    accent-color: #0ea5e9;
+}
+
+.export-format__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.export-format__label {
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 650;
+}
+
+.export-format__hint {
+    color: var(--text-muted);
+    font-size: 10px;
+    line-height: 1.4;
 }
 
 .dialog-code {

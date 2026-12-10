@@ -1,8 +1,13 @@
-import { createSignal, onCleanup } from 'solid-js';
+import { For, createSignal, onCleanup } from 'solid-js';
 import { Dialog } from './ark-ui';
 import { Portal } from '@solidjs/web';
 import type { PipelineController } from '../domain/pipeline';
-import { config_to_yaml } from '../domain/config';
+import {
+    EXPORT_FORMATS,
+    config_to_yaml,
+    nested_config_to_yaml,
+    type ExportFormat,
+} from '../domain/config';
 
 interface ExportDialogProps {
     controller: PipelineController;
@@ -10,6 +15,7 @@ interface ExportDialogProps {
 
 export default function ExportDialog(props: ExportDialogProps) {
     const [copied, set_copied] = createSignal(false);
+    const [format, set_format] = createSignal<ExportFormat>('graph');
     let copied_timer: ReturnType<typeof setTimeout> | undefined;
 
     onCleanup(() => {
@@ -18,7 +24,11 @@ export default function ExportDialog(props: ExportDialogProps) {
         }
     });
 
-    const yaml_text = () => config_to_yaml(props.controller.export_config());
+    const format_option = () => EXPORT_FORMATS.find((option) => option.id === format())!;
+    const yaml_text = () =>
+        format() === 'graph'
+            ? config_to_yaml(props.controller.export_config())
+            : nested_config_to_yaml(props.controller.export_nested_config());
 
     async function copy_to_clipboard(): Promise<void> {
         try {
@@ -40,7 +50,7 @@ export default function ExportDialog(props: ExportDialogProps) {
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = 'pipeline.yaml';
+        anchor.download = format_option().filename;
         anchor.style.display = 'none';
 
         // Some browsers ignore clicks on detached anchors, and revoking the URL
@@ -61,9 +71,42 @@ export default function ExportDialog(props: ExportDialogProps) {
                         <Dialog.CloseTrigger class="dialog-close">×</Dialog.CloseTrigger>
                         <Dialog.Title class="dialog-title">Generated configuration</Dialog.Title>
                         <Dialog.Description class="dialog-description">
-                            A first-draft serialization of the graph. Required fields that are still
-                            empty are kept in the output so the validation state stays visible.
+                            Choose the document shape, then copy or download it. Required fields
+                            that are still empty are kept in the output so the validation state
+                            stays visible.
                         </Dialog.Description>
+
+                        <fieldset class="export-formats">
+                            <legend class="export-formats__legend">Export mode</legend>
+                            <div class="export-formats__options">
+                                <For each={EXPORT_FORMATS}>
+                                    {(option) => (
+                                        <label
+                                            class={[
+                                                'export-format',
+                                                { 'is-active': format() === option.id },
+                                            ]}
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="export-format"
+                                                value={option.id}
+                                                checked={format() === option.id}
+                                                onChange={() => set_format(option.id)}
+                                            />
+                                            <span class="export-format__copy">
+                                                <span class="export-format__label">
+                                                    {option.label}
+                                                </span>
+                                                <span class="export-format__hint">
+                                                    {option.description}
+                                                </span>
+                                            </span>
+                                        </label>
+                                    )}
+                                </For>
+                            </div>
+                        </fieldset>
 
                         <pre class="dialog-code">{yaml_text()}</pre>
 
@@ -76,7 +119,7 @@ export default function ExportDialog(props: ExportDialogProps) {
                                 class="button button--primary"
                                 onClick={download_yaml}
                             >
-                                Download pipeline.yaml
+                                Download {format_option().filename}
                             </button>
                         </div>
                     </Dialog.Content>

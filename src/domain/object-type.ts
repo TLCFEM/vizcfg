@@ -42,6 +42,33 @@ export interface SlotRange {
 }
 
 /**
+ * Destination of one serialized property in a nested export. A string is a
+ * dotted path such as `implementation.type`, `null` omits the property, and
+ * the object form can additionally scale numeric values.
+ */
+export type ExportPropertyTarget =
+    | string
+    | null
+    | {
+          path: string | null;
+          /** Multiply numeric values, for example MB to bytes. */
+          multiply?: number;
+      };
+
+/**
+ * Optional mapping for the nested YAML export. Types without a path fall back
+ * to a top-level section named after the object type.
+ */
+export interface ObjectExportSchema {
+    /** Dotted or segmented section path, for example `search_orchestrator.tdr.fft`. */
+    path?: string | string[];
+    /** Exclude this type from the nested export entirely. */
+    omit?: boolean;
+    /** Per-property destinations; unmapped properties keep their name. */
+    properties?: Record<string, ExportPropertyTarget>;
+}
+
+/**
  * A condition is a list of object type names. `*` accepts every type, a `~`
  * prefix excludes a type, and a bare name allows only that type. An omitted
  * condition accepts every type.
@@ -64,6 +91,15 @@ export interface ObjectTypeSchema {
     required?: PropertyDefinition[];
     optional?: PropertyDefinition[];
     builtin?: boolean;
+    export?: ObjectExportSchema;
+}
+
+/** Normalized nested-export mapping attached to an object type. */
+export interface ExportPropertyMapping {
+    /** Destination path; null removes the property from the nested output. */
+    path: readonly string[] | null;
+    /** Numeric multiplier applied before writing the value. */
+    multiply: number;
 }
 
 /** A schema document as loaded from YAML or JSON. */
@@ -165,6 +201,47 @@ function normalize_properties(
     );
 }
 
+function split_path(path: string): string[] {
+    return path
+        .split('.')
+        .map((segment) => segment.trim())
+        .filter((segment) => segment.length > 0);
+}
+
+function normalize_export_path(path: string | string[] | undefined): readonly string[] | null {
+    if (path === undefined) {
+        return null;
+    }
+
+    const segments = Array.isArray(path) ? path.map((segment) => segment.trim()) : split_path(path);
+    return segments.length > 0 ? Object.freeze(segments) : null;
+}
+
+function normalize_export_properties(
+    properties: Record<string, ExportPropertyTarget> | undefined,
+): ReadonlyMap<string, ExportPropertyMapping> {
+    const normalized = new Map<string, ExportPropertyMapping>();
+
+    for (const [name, target] of Object.entries(properties ?? {})) {
+        if (target === null) {
+            normalized.set(name, { path: null, multiply: 1 });
+            continue;
+        }
+
+        if (typeof target === 'string') {
+            normalized.set(name, { path: Object.freeze(split_path(target)), multiply: 1 });
+            continue;
+        }
+
+        normalized.set(name, {
+            path: target.path === null ? null : Object.freeze(split_path(target.path)),
+            multiply: target.multiply ?? 1,
+        });
+    }
+
+    return normalized;
+}
+
 /**
  * A dynamically constructed object type. Every instance shares the same
  * class; behaviour is described entirely by the schema: slot ranges decide
@@ -187,6 +264,9 @@ export class ObjectType {
     readonly optional_properties: readonly PropertyDefinition[];
     readonly properties: readonly PropertyDefinition[];
     readonly is_builtin: boolean;
+    readonly export_path: readonly string[] | null;
+    readonly export_properties: ReadonlyMap<string, ExportPropertyMapping>;
+    readonly export_omit: boolean;
 
     constructor(schema: ObjectTypeSchema) {
         const inputs = normalize_slots(schema.inputs);
@@ -207,6 +287,9 @@ export class ObjectType {
         this.optional_properties = Object.freeze(normalize_properties(schema.optional, false));
         this.properties = Object.freeze([...this.required_properties, ...this.optional_properties]);
         this.is_builtin = schema.builtin ?? false;
+        this.export_path = normalize_export_path(schema.export?.path);
+        this.export_properties = normalize_export_properties(schema.export?.properties);
+        this.export_omit = schema.export?.omit ?? false;
     }
 
     get role(): ObjectRole {
@@ -565,6 +648,65 @@ function validate_condition(
     }
 }
 
+function validate_export_path(path: unknown, context: string): void {
+    const segments = typeof path === 'string' ? split_path(path) : path;
+
+    if (!Array.isArray(segments) || segments.length === 0) {
+        throw new Error(`${context} must be a non-empty path.`);
+    }
+
+    for (const segment of segments) {
+        if (typeof segment !== 'string' || segment.trim() === '') {
+            throw new Error(`${context} must contain non-empty path segments.`);
+        }
+    }
+}
+
+function validate_export(schema: ObjectTypeSchema): void {
+    const definition = schema.export;
+    if (definition === undefined) {
+        return;
+    }
+
+    const context = `Object type "${schema.type}" export`;
+    if (definition.omit !== undefined && typeof definition.omit !== 'boolean') {
+        throw new Error(`${context}.omit must be a boolean.`);
+    }
+    if (definition.path !== undefined) {
+        validate_export_path(definition.path, `${context}.path`);
+    }
+    if (definition.properties !== undefined) {
+        if (
+            typeof definition.properties !== 'object' ||
+            definition.properties === null ||
+            Array.isArray(definition.properties)
+        ) {
+            throw new Error(`${context}.properties must be a mapping.`);
+        }
+
+        for (const [name, target] of Object.entries(definition.properties)) {
+            if (target === null) {
+                continue;
+            }
+            if (typeof target === 'string') {
+                validate_export_path(target, `${context}.properties.${name}`);
+                continue;
+            }
+            if (typeof target !== 'object' || target === null) {
+                throw new Error(
+                    `${context}.properties.${name} must be a path, null, or a mapping.`,
+                );
+            }
+            if (target.path !== null) {
+                validate_export_path(target.path, `${context}.properties.${name}.path`);
+            }
+            if (target.multiply !== undefined && !Number.isFinite(target.multiply)) {
+                throw new Error(`${context}.properties.${name}.multiply must be a number.`);
+            }
+        }
+    }
+}
+
 function validate_schema(schema: ObjectTypeSchema): void {
     if (!schema.type || !schema.name) {
         throw new Error('Object definitions require a type and a name.');
@@ -591,6 +733,7 @@ function validate_schema(schema: ObjectTypeSchema): void {
 
     validate_condition(schema, 'precondition');
     validate_condition(schema, 'postcondition');
+    validate_export(schema);
 
     const property_names = new Set<string>();
 

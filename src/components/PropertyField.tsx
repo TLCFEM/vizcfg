@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { For, Show, createUniqueId } from 'solid-js';
 import type { PipelineNode } from '../domain/node';
 import type { PropertyDefinition, PropertyIssue } from '../domain/object-type';
 
@@ -10,6 +10,7 @@ interface PropertyFieldProps {
 }
 
 export default function PropertyField(props: PropertyFieldProps) {
+    const field_id = createUniqueId();
     const value = () => props.node().properties[props.property.name];
     const string_value = () => (value() === undefined || value() === null ? '' : String(value()));
     const invalid = () => Boolean(props.issue());
@@ -41,7 +42,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                     </label>
                 }
             >
-                <label class="property-field__label">
+                <label class="property-field__label" for={field_id}>
                     {props.property.label}
                     <Show when={props.property.required}>
                         <span class="required-mark">*</span>
@@ -50,6 +51,7 @@ export default function PropertyField(props: PropertyFieldProps) {
 
                 <Show when={props.property.type === 'text' || props.property.type === 'json'}>
                     <textarea
+                        id={field_id}
                         class={[
                             'property-input',
                             'property-input--textarea',
@@ -69,6 +71,7 @@ export default function PropertyField(props: PropertyFieldProps) {
 
                 <Show when={props.property.type === 'select'}>
                     <select
+                        id={field_id}
                         class="property-input property-input--select"
                         value={string_value()}
                         onChange={(event) =>
@@ -98,6 +101,7 @@ export default function PropertyField(props: PropertyFieldProps) {
                     }
                 >
                     <input
+                        id={field_id}
                         class="property-input"
                         type={props.property.type === 'number' ? 'number' : props.property.type}
                         value={string_value()}

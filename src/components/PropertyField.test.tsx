@@ -80,6 +80,15 @@ describe('PropertyField text inputs', () => {
         expect(container.querySelector('.property-field__label')?.textContent).toBe('Path');
     });
 
+    it('associates the label with its control', () => {
+        const { container } = mount({ name: 'path', label: 'Path', type: 'text' });
+        const label = container.querySelector<HTMLLabelElement>('.property-field__label')!;
+        const textarea = container.querySelector<HTMLTextAreaElement>('textarea')!;
+
+        expect(label.htmlFor).not.toBe('');
+        expect(label.htmlFor).toBe(textarea.id);
+    });
+
     it('reports string edits', () => {
         const { container, on_change } = mount({ name: 'path', type: 'string' });
         const input = container.querySelector<HTMLInputElement>('input.property-input')!;

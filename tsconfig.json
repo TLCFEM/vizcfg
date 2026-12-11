@@ -18,5 +18,8 @@
         "strict": true,
         "skipLibCheck": true,
         "types": ["vite/client"]
-    }
+    },
+    // docker/server.ts targets the Bun runtime, whose globals are not part of
+    // the browser app's type environment.
+    "exclude": ["docker"]
 }

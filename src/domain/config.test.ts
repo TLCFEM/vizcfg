@@ -251,6 +251,39 @@ edges: []
         ).toThrow('Pipeline to.yaml needs a non-empty "to".');
     });
 
+    it('trims labels and falls back to the id for blank ones', () => {
+        const config = parse_pipeline_config(
+            `
+nodes:
+    - id: first
+      type: map
+      label: '  First  '
+    - id: second
+      type: map
+      label: '   '
+edges: []
+`,
+        );
+
+        expect(config.nodes.map((node) => node.label)).toEqual(['First', 'second']);
+    });
+
+    it('rejects edges that link a node to itself', () => {
+        expect(() =>
+            parse_pipeline_config(
+                `
+nodes:
+    - id: loop
+      type: map
+edges:
+    - from: loop
+      to: loop
+`,
+                'self.yaml',
+            ),
+        ).toThrow('Edge loop -> loop in self.yaml links a node to itself.');
+    });
+
     it('rejects duplicate edges', () => {
         expect(() =>
             parse_pipeline_config(
@@ -487,6 +520,75 @@ describe('generate_nested_config', () => {
 
         expect(generate_nested_config([first, second, third], [])).toEqual({
             section: [{ name: 'first' }, { name: 'second' }, { name: 'third' }],
+        });
+    });
+
+    it('treats prototype-like path segments as ordinary keys', () => {
+        const child_type = make_type({
+            type: 'child',
+            export: {
+                path: '__proto__.leaf',
+                properties: { child_value: 'child_value' },
+            },
+            optional: [{ name: 'child_value', type: 'string' }],
+        });
+        const owner_type = make_type({
+            type: 'owner',
+            export: {
+                path: '__proto__',
+                properties: { owner_value: 'owner_value' },
+            },
+            optional: [{ name: 'owner_value', type: 'string' }],
+        });
+        const child = make_node(
+            'child-1',
+            child_type,
+            { x: 0, y: 0 },
+            {
+                child_value: 'child',
+            },
+        );
+        const owner = make_node(
+            'owner-1',
+            owner_type,
+            { x: 100, y: 0 },
+            {
+                owner_value: 'owner',
+            },
+        );
+
+        const config = generate_nested_config([child, owner], []);
+        const own = Object.getOwnPropertyDescriptor(config, '__proto__');
+
+        // Nothing leaked into the shared prototype.
+        expect(Object.prototype).not.toHaveProperty('leaf');
+        expect(Object.prototype).not.toHaveProperty('owner_value');
+        expect(Object.getPrototypeOf(config)).toBe(Object.prototype);
+
+        expect(own).toBeDefined();
+        expect(own!.value).toEqual({
+            leaf: { child_value: 'child' },
+            owner_value: 'owner',
+        });
+    });
+
+    it('keeps a list when a child path is written under it later', () => {
+        const owner_type = make_type({
+            type: 'owner',
+            export: { path: 'section' },
+            optional: [{ name: 'name', type: 'string' }],
+        });
+        const child_type = make_type({
+            type: 'child',
+            export: { path: 'section.leaf' },
+            optional: [{ name: 'name', type: 'string' }],
+        });
+        const first = make_node('owner-1', owner_type, { x: 0, y: 0 }, { name: 'first' });
+        const second = make_node('owner-2', owner_type, { x: 100, y: 0 }, { name: 'second' });
+        const child = make_node('child-1', child_type, { x: 200, y: 0 }, { name: 'child' });
+
+        expect(generate_nested_config([first, second, child], [])).toEqual({
+            section: [{ name: 'first' }, { name: 'second' }, { leaf: { name: 'child' } }],
         });
     });
 

@@ -73,13 +73,35 @@ export function config_to_json(config: PipelineConfig): string {
     return JSON.stringify(config, null, 4);
 }
 
+/**
+ * Read and write only own properties. Schema paths come from uploaded
+ * documents, so a segment such as `__proto__` must create a normal key instead
+ * of walking into (or replacing) the object prototype.
+ */
+function own_value(target: Record<string, unknown>, key: string): unknown {
+    return Object.prototype.hasOwnProperty.call(target, key) ? target[key] : undefined;
+}
+
+function set_own(target: Record<string, unknown>, key: string, value: unknown): void {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+    });
+}
+
 /** Write a value into a nested record, creating intermediate objects. */
 function set_path(target: Record<string, unknown>, path: readonly string[], value: unknown): void {
+    if (path.length === 0) {
+        return;
+    }
+
     let current = target;
 
     for (let index = 0; index < path.length - 1; index += 1) {
         const key = path[index];
-        const next = current[key];
+        const next = own_value(current, key);
 
         if (is_record(next)) {
             current = next;
@@ -87,21 +109,21 @@ function set_path(target: Record<string, unknown>, path: readonly string[], valu
         }
 
         const created: Record<string, unknown> = {};
-        current[key] = created;
+        set_own(current, key, created);
         current = created;
     }
 
-    current[path[path.length - 1]] = value;
+    set_own(current, path[path.length - 1], value);
 }
 
 function merge_records(target: Record<string, unknown>, source: Record<string, unknown>): void {
     for (const [key, value] of Object.entries(source)) {
-        const current = target[key];
+        const current = own_value(target, key);
 
         if (is_record(current) && is_record(value)) {
             merge_records(current, value);
         } else {
-            target[key] = value;
+            set_own(target, key, value);
         }
     }
 }
@@ -121,24 +143,33 @@ function insert_section(
 
     for (let index = 0; index < path.length - 1; index += 1) {
         const key = path[index];
-        const next = current[key];
+        const next = own_value(current, key);
 
         if (is_record(next)) {
             current = next;
             continue;
         }
 
+        if (Array.isArray(next)) {
+            // The path already holds several objects. Give the child its own
+            // entry instead of replacing the list.
+            const created: Record<string, unknown> = {};
+            next.push(created);
+            current = created;
+            continue;
+        }
+
         const created: Record<string, unknown> = {};
-        current[key] = created;
+        set_own(current, key, created);
         current = created;
     }
 
     const key = path[path.length - 1];
     const path_id = path.join('\u0000');
-    const existing = current[key];
+    const existing = own_value(current, key);
 
     if (existing === undefined) {
-        current[key] = properties;
+        set_own(current, key, properties);
         written_paths.add(path_id);
     } else if (!written_paths.has(path_id) && is_record(existing)) {
         // The section was created while inserting a child, so this is the
@@ -148,7 +179,7 @@ function insert_section(
     } else if (Array.isArray(existing)) {
         existing.push(properties);
     } else {
-        current[key] = [existing, properties];
+        set_own(current, key, [existing, properties]);
     }
 }
 
@@ -269,7 +300,7 @@ export function parse_pipeline_config(source: string, label = 'configuration'): 
         return {
             id,
             type,
-            label: typeof raw.label === 'string' && raw.label.trim() !== '' ? raw.label : id,
+            label: typeof raw.label === 'string' && raw.label.trim() !== '' ? raw.label.trim() : id,
             properties: { ...(raw.properties as Record<string, unknown> | undefined) },
         };
     });
@@ -285,6 +316,9 @@ export function parse_pipeline_config(source: string, label = 'configuration'): 
 
         if (!ids.has(from) || !ids.has(to)) {
             throw new Error(`Edge ${from} -> ${to} in ${label} references a missing node.`);
+        }
+        if (from === to) {
+            throw new Error(`Edge ${from} -> ${to} in ${label} links a node to itself.`);
         }
 
         const id = `${from}->${to}`;

@@ -120,19 +120,19 @@ export:
             multiply: 1048576
 ```
 
-Schemas can also be uploaded at runtime through Settings. An upload is parsed
-and fully validated before it replaces the active library; nodes whose type id
-still exists are rebound, nodes with unknown types are removed with their
-links, and malformed documents leave the current library untouched. The
+Schemas can also be uploaded at runtime from the workspace panel. An upload is
+parsed and fully validated before it replaces the active library; nodes whose
+type id still exists are rebound, nodes with unknown types are removed with
+their links, and malformed documents leave the current library untouched. The
 bundled `src/examples/pal-schema.yaml` can be loaded as an example.
 
 ### Schema metaschema
 
 Because the schema format is itself just a document with object types, it can
 be described in its own format. The bundled
-`src/examples/metaschema.yaml` does exactly that: load it from Settings →
-Object schema → "Metaschema example" and the palette exposes the constructs a
-schema can contain:
+`src/examples/metaschema.yaml` does exactly that: load it from the workspace
+panel's Object schema control → "Metaschema example" and the palette exposes
+the constructs a schema can contain:
 
 - **Schema Document** — the envelope (`version`, `name`) that contains object
   types.
@@ -309,7 +309,7 @@ committing.
 
 ## Limitations
 
-Pipeline execution, expression validation, persistence, and configuration
-import are not implemented. There is no minimap or manual link routing, and the
-schema loader is eager. Field values are stored as text placeholders without
-cross-field validation.
+Pipeline execution, expression validation, and persistence are not
+implemented. There is no minimap or manual link routing, and the schema loader
+is eager. Field values are stored as text placeholders without cross-field
+validation.

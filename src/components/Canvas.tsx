@@ -182,18 +182,21 @@ export default function Canvas(props: CanvasProps) {
     }
 
     onSettled(() => {
-        if (!surface_ref) {
+        // Capture the element: refs are cleared during disposal, and the
+        // cleanup still has to remove the listener from the same node.
+        const surface = surface_ref;
+        if (!surface) {
             return;
         }
 
         // The wheel listener must be non-passive so the canvas can own zooming.
-        surface_ref.addEventListener('wheel', handle_wheel, { passive: false });
+        surface.addEventListener('wheel', handle_wheel, { passive: false });
         window.addEventListener(PALETTE_DRAG_START, handle_palette_drag_move);
         window.addEventListener(PALETTE_DRAG_MOVE, handle_palette_drag_move);
         window.addEventListener(PALETTE_DRAG_END, handle_palette_drag_end);
 
         return () => {
-            surface_ref?.removeEventListener('wheel', handle_wheel);
+            surface.removeEventListener('wheel', handle_wheel);
             window.removeEventListener(PALETTE_DRAG_START, handle_palette_drag_move);
             window.removeEventListener(PALETTE_DRAG_MOVE, handle_palette_drag_move);
             window.removeEventListener(PALETTE_DRAG_END, handle_palette_drag_end);

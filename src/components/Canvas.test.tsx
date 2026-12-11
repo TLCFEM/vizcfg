@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import Canvas from './Canvas';
@@ -303,6 +303,15 @@ describe('Canvas zoom and pan', () => {
         const zoomed = viewport_scale(container);
         wheel(200);
         expect(viewport_scale(container)).toBeLessThan(zoomed);
+    });
+
+    it('removes the wheel listener when the canvas is disposed', () => {
+        const { surface } = mount();
+        const remove_listener = vi.spyOn(surface, 'removeEventListener');
+
+        disposers.pop()!();
+
+        expect(remove_listener).toHaveBeenCalledWith('wheel', expect.any(Function));
     });
 
     it('clamps the scale to the supported range', () => {

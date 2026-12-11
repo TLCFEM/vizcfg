@@ -25,7 +25,3 @@ export function make_node(
 export function make_edge(from: string, to: string): Edge {
     return { id: `${from}->${to}`, from, to };
 }
-
-export function make_edge_list(pairs: Array<[string, string]>): Edge[] {
-    return pairs.map(([from, to]) => make_edge(from, to));
-}

@@ -707,6 +707,33 @@ function validate_export(schema: ObjectTypeSchema): void {
     }
 }
 
+function validate_slots(schema: ObjectTypeSchema, field: 'inputs' | 'outputs'): void {
+    const slots = schema[field] as SlotRange | number;
+
+    if (typeof slots === 'number') {
+        if (!Number.isFinite(slots) || slots < 0) {
+            throw new Error(
+                `Object type "${schema.type}" ${field} must be a non-negative number or a slot range.`,
+            );
+        }
+        return;
+    }
+    if (typeof slots !== 'object' || slots === null) {
+        throw new Error(
+            `Object type "${schema.type}" ${field} must be a non-negative number or a slot range.`,
+        );
+    }
+
+    for (const bound of ['min', 'max'] as const) {
+        const value = slots[bound];
+        if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+            throw new Error(
+                `Object type "${schema.type}" ${field}.${bound} must be a non-negative number.`,
+            );
+        }
+    }
+}
+
 function validate_schema(schema: ObjectTypeSchema): void {
     if (!schema.type || !schema.name) {
         throw new Error('Object definitions require a type and a name.');
@@ -717,6 +744,9 @@ function validate_schema(schema: ObjectTypeSchema): void {
     if (schema.inputs === undefined || schema.outputs === undefined) {
         throw new Error(`Object type "${schema.type}" must declare inputs and outputs.`);
     }
+
+    validate_slots(schema, 'inputs');
+    validate_slots(schema, 'outputs');
 
     const inputs = normalize_slots(schema.inputs);
     const outputs = normalize_slots(schema.outputs);

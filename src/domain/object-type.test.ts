@@ -440,6 +440,35 @@ describe('schema validation', () => {
         );
     });
 
+    it('rejects malformed slot declarations', () => {
+        expect(() => register(make_schema({ inputs: 'two' as never }))).toThrow(
+            'Object type "test" inputs must be a non-negative number or a slot range.',
+        );
+        expect(() => register(make_schema({ inputs: { min: -1 } }))).toThrow(
+            'Object type "test" inputs.min must be a non-negative number.',
+        );
+        expect(() => register(make_schema({ outputs: { max: Number.NaN } }))).toThrow(
+            'Object type "test" outputs.max must be a non-negative number.',
+        );
+        expect(() => register(make_schema({ outputs: { max: '2' as unknown as number } }))).toThrow(
+            'Object type "test" outputs.max must be a non-negative number.',
+        );
+    });
+
+    it('accepts numeric slot shorthand through the registry', () => {
+        const registry = register(
+            make_schema({
+                inputs: 2 as unknown as ObjectTypeSchema['inputs'],
+                outputs: 0 as unknown as ObjectTypeSchema['outputs'],
+            }),
+        );
+        const object_type = registry.require('test');
+
+        expect(object_type.max_inputs).toBe(2);
+        expect(object_type.max_outputs).toBe(0);
+        expect(object_type.role).toBe('sink');
+    });
+
     it('rejects an object without any socket', () => {
         expect(() => register(make_schema({ inputs: { max: 0 }, outputs: { max: 0 } }))).toThrow(
             'Object type "test" must expose an input or an output slot.',

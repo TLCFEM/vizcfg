@@ -12,7 +12,7 @@ export default function Document(props: ParentProps) {
                     content="A visual generator for directed pipeline configuration files."
                 />
                 <meta name="theme-color" content="#0b1020" />
-                <link rel="icon" href="/favicon.ico" />
+                <link rel="icon" href="./favicon.ico" />
                 <title>Pipeline Config Studio</title>
                 <HydrationScript />
             </head>

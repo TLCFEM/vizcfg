@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import Canvas from './Canvas';
-import { create_connection_tool } from '../domain/connection-tool';
-import { create_pipeline_controller } from '../domain/pipeline';
-import { THEME_STORAGE_KEY, create_canvas_settings } from '../domain/settings';
+import Canvas from '../../src/components/Canvas';
+import { create_connection_tool } from '../../src/domain/connection-tool';
+import { create_pipeline_controller } from '../../src/domain/pipeline';
+import { THEME_STORAGE_KEY, create_canvas_settings } from '../../src/domain/settings';
 import {
     PALETTE_DRAG_END,
     PALETTE_DRAG_MOVE,
     PALETTE_DRAG_START,
     type PaletteDragDetail,
-} from './drag-drop';
+} from '../../src/components/drag-drop';
 
 const disposers: Array<() => void> = [];
 

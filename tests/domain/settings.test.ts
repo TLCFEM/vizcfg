@@ -7,8 +7,8 @@ import {
     snap_center,
     snap_position,
     snap_value,
-} from './settings';
-import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './graph';
+} from '../../src/domain/settings';
+import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from '../../src/domain/graph';
 
 afterEach(() => {
     localStorage.removeItem(THEME_STORAGE_KEY);

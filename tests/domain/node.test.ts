@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PipelineNode } from './node';
-import { make_node, make_type } from '../test/factories';
+import { PipelineNode } from '../../src/domain/node';
+import { make_node, make_type } from '../support/factories';
 
 const type_with_fields = make_type({
     type: 'configured',

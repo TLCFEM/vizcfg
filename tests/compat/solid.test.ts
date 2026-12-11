@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeProps, splitProps } from './solid';
+import { mergeProps, splitProps } from '../../src/compat/solid';
 
 describe('mergeProps', () => {
     it('lets later sources override earlier ones', () => {

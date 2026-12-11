@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import PropertyField from './PropertyField';
-import type { PropertyDefinition, PropertyIssue } from '../domain/object-type';
-import { make_node, make_type } from '../test/factories';
+import PropertyField from '../../src/components/PropertyField';
+import type { PropertyDefinition, PropertyIssue } from '../../src/domain/object-type';
+import { make_node, make_type } from '../support/factories';
 
 const disposers: Array<() => void> = [];
 

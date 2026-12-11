@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { read_text_file } from './read-file';
+import { read_text_file } from '../../src/components/read-file';
 
 afterEach(() => {
     vi.unstubAllGlobals();

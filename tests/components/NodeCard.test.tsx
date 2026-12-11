@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import NodeCard from './NodeCard';
-import type { PipelineNode } from '../domain/node';
-import { PIPELINE_NODE_HEIGHT } from '../domain/graph';
-import { make_node, make_type } from '../test/factories';
+import NodeCard from '../../src/components/NodeCard';
+import type { PipelineNode } from '../../src/domain/node';
+import { PIPELINE_NODE_HEIGHT } from '../../src/domain/graph';
+import { make_node, make_type } from '../support/factories';
 
 const disposers: Array<() => void> = [];
 

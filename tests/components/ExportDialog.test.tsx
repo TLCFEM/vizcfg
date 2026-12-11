@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import ExportDialog from './ExportDialog';
-import { create_pipeline_controller, type PipelineController } from '../domain/pipeline';
-import { find_button } from '../test/dom';
+import ExportDialog from '../../src/components/ExportDialog';
+import { create_pipeline_controller, type PipelineController } from '../../src/domain/pipeline';
+import { find_button } from '../support/dom';
 
 const disposers: Array<() => void> = [];
 

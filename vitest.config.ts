@@ -17,8 +17,8 @@ export default defineConfig({
     },
     test: {
         environment: 'happy-dom',
-        include: ['src/**/*.test.{ts,tsx}'],
-        setupFiles: ['./src/test/setup.ts'],
+        include: ['tests/**/*.test.{ts,tsx}'],
+        setupFiles: ['./tests/support/setup.ts'],
         server: {
             deps: {
                 // Ark UI 5 imports Solid 1 paths, so these packages have to run
@@ -30,13 +30,7 @@ export default defineConfig({
             provider: 'v8',
             reporter: ['text', 'html'],
             include: ['src/**/*.{ts,tsx}'],
-            exclude: [
-                'src/**/*.test.{ts,tsx}',
-                'src/compat/**',
-                'src/test/**',
-                'src/schema/**',
-                'src/components/ark-ui.ts',
-            ],
+            exclude: ['src/compat/**', 'src/schema/**', 'src/components/ark-ui.ts'],
         },
     },
 });

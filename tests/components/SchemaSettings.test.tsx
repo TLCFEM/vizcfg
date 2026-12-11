@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import SchemaSettings from './SchemaSettings';
-import { create_schema_controller } from '../domain/schema';
-import { create_pipeline_controller } from '../domain/pipeline';
-import { require_button } from '../test/dom';
+import SchemaSettings from '../../src/components/SchemaSettings';
+import { create_schema_controller } from '../../src/domain/schema';
+import { create_pipeline_controller } from '../../src/domain/pipeline';
+import { require_button } from '../support/dom';
 
 const disposers: Array<() => void> = [];
 

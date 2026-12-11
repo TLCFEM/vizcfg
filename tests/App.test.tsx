@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import App from './App';
-import { THEME_STORAGE_KEY } from './domain/settings';
+import App from '../src/App';
+import { THEME_STORAGE_KEY } from '../src/domain/settings';
 import {
     PALETTE_DRAG_END,
     PALETTE_DRAG_MOVE,
     PALETTE_DRAG_START,
     type PaletteDragDetail,
-} from './components/drag-drop';
-import { require_button } from './test/dom';
+} from '../src/components/drag-drop';
+import { require_button } from './support/dom';
 
 const disposers: Array<() => void> = [];
 

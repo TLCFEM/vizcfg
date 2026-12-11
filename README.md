@@ -225,8 +225,14 @@ src/
 │   └── format.ts            shared count/noun formatting
 ├── examples/pal-schema.yaml
 ├── examples/metaschema.yaml
-├── schema/default-schema.yaml
-└── test/                    Vitest setup and factories
+└── schema/default-schema.yaml
+
+tests/
+├── App.test.tsx             app-level integration suite
+├── components/              UI behaviour suites
+├── compat/                  Solid 1 bridge coverage
+├── domain/                  schema, graph, controller, and serialization suites
+└── support/                 Vitest setup, DOM helpers, and factories
 ```
 
 The domain layer has no UI dependencies. Components read controller signals
@@ -280,14 +286,14 @@ Vitest runs with `happy-dom`. `vitest.config.ts` applies the Solid 2 JSX
 transform and the Ark compatibility plugin, so domain tests use the same
 reactive runtime as the UI.
 
-- `src/domain/*.test.ts` covers schemas, nodes, graph rules, layout, controller
+- `tests/domain/*.test.ts` covers schemas, nodes, graph rules, layout, controller
   state, connection modes, settings, theming, and serialization.
-- `src/components/*.test.tsx` covers the settings dialog and schema upload,
+- `tests/components/*.test.tsx` covers the settings dialog and schema upload,
   palette dragging, and node cards.
-- `src/compat/solid.test.ts` covers the Solid 1 `mergeProps`/`splitProps`
+- `tests/compat/solid.test.ts` covers the Solid 1 `mergeProps`/`splitProps`
   behaviour used by Ark UI.
-- `src/test/factories.ts` builds types, nodes, and edges; `src/test/setup.ts`
-  provides shared test setup.
+- `tests/support/factories.ts` builds types, nodes, and edges;
+  `tests/support/setup.ts` provides shared test setup.
 
 Solid 2 batches updates per microtask, so tests call `flush()` before asserting
 on signal-derived state.

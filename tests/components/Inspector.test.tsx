@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import Inspector from './Inspector';
-import { create_pipeline_controller, type PipelineController } from '../domain/pipeline';
-import type { PipelineNode } from '../domain/node';
-import type { PropertyIssue } from '../domain/object-type';
-import { make_node, make_type } from '../test/factories';
-import { require_button } from '../test/dom';
+import Inspector from '../../src/components/Inspector';
+import { create_pipeline_controller, type PipelineController } from '../../src/domain/pipeline';
+import type { PipelineNode } from '../../src/domain/node';
+import type { PropertyIssue } from '../../src/domain/object-type';
+import { make_node, make_type } from '../support/factories';
+import { require_button } from '../support/dom';
 
 const disposers: Array<() => void> = [];
 

@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal, flush } from 'solid-js';
-import { create_pipeline_controller } from './pipeline';
-import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './graph';
+import { create_pipeline_controller } from '../../src/domain/pipeline';
+import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from '../../src/domain/graph';
 import {
     BUILTIN_SOURCE_ID,
     ObjectTypeRegistry,
     object_type_registry,
     type ObjectTypeSchema,
-} from './object-type';
+} from '../../src/domain/object-type';
 
 function create_controller() {
     return create_pipeline_controller(object_type_registry);

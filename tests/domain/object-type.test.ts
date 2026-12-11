@@ -10,7 +10,7 @@ import {
     parse_pipeline_schema,
     pipeline_schema,
     type ObjectTypeSchema,
-} from './object-type';
+} from '../../src/domain/object-type';
 
 function make_schema(overrides: Partial<ObjectTypeSchema> = {}): ObjectTypeSchema {
     return {

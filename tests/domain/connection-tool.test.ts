@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
-import { create_connection_tool } from './connection-tool';
-import { create_pipeline_controller } from './pipeline';
-import { object_type_registry } from './object-type';
+import { create_connection_tool } from '../../src/domain/connection-tool';
+import { create_pipeline_controller } from '../../src/domain/pipeline';
+import { object_type_registry } from '../../src/domain/object-type';
 
 function setup() {
     const controller = create_pipeline_controller(object_type_registry);

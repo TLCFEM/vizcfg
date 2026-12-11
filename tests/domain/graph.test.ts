@@ -21,8 +21,8 @@ import {
     resolve_edge_ports,
     topological_order,
     validate_connection,
-} from './graph';
-import { make_edge, make_node, make_type } from '../test/factories';
+} from '../../src/domain/graph';
+import { make_edge, make_node, make_type } from '../support/factories';
 
 const source_type = make_type({
     type: 'source',

@@ -9,7 +9,7 @@ import {
     write_node_drag_data,
     type PaletteDragDetail,
     type PaletteDragPayload,
-} from './drag-drop';
+} from '../../src/components/drag-drop';
 
 const payload: PaletteDragPayload = {
     type_id: 'map',

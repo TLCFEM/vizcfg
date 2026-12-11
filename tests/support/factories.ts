@@ -1,6 +1,6 @@
-import { ObjectType, type ObjectTypeSchema } from '../domain/object-type';
-import { PipelineNode, type NodePosition } from '../domain/node';
-import type { Edge } from '../domain/graph';
+import { ObjectType, type ObjectTypeSchema } from '../../src/domain/object-type';
+import { PipelineNode, type NodePosition } from '../../src/domain/node';
+import type { Edge } from '../../src/domain/graph';
 
 export function make_type(overrides: Partial<ObjectTypeSchema> = {}): ObjectType {
     return new ObjectType({

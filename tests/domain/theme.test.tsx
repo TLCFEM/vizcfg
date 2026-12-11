@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import { THEME_COLORS, create_theme, resolve_theme } from './theme';
-import type { ThemePreference } from './settings';
+import { THEME_COLORS, create_theme, resolve_theme } from '../../src/domain/theme';
+import type { ThemePreference } from '../../src/domain/settings';
 
 const disposers: Array<() => void> = [];
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pluralize } from './format';
+import { pluralize } from '../../src/domain/format';
 
 describe('pluralize', () => {
     it('uses the singular form for one item', () => {

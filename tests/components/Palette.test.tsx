@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import Palette from './Palette';
-import { PALETTE_DRAG_END, type PaletteDragDetail } from './drag-drop';
-import { object_type_registry } from '../domain/object-type';
-import { create_pipeline_controller, type PipelineController } from '../domain/pipeline';
-import { create_schema_controller, type SchemaController } from '../domain/schema';
+import Palette from '../../src/components/Palette';
+import { PALETTE_DRAG_END, type PaletteDragDetail } from '../../src/components/drag-drop';
+import { object_type_registry } from '../../src/domain/object-type';
+import { create_pipeline_controller, type PipelineController } from '../../src/domain/pipeline';
+import { create_schema_controller, type SchemaController } from '../../src/domain/schema';
 
 const disposers: Array<() => void> = [];
 

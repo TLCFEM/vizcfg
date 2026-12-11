@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { tidy_layout } from './layout';
-import { make_edge, make_node, make_type } from '../test/factories';
-import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from './graph';
+import { tidy_layout } from '../../src/domain/layout';
+import { make_edge, make_node, make_type } from '../support/factories';
+import { PIPELINE_NODE_HEIGHT, PIPELINE_NODE_WIDTH } from '../../src/domain/graph';
 
 const type = make_type();
 

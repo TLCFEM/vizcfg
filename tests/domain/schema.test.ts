@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
-import { create_schema_controller } from './schema';
+import { create_schema_controller } from '../../src/domain/schema';
 
 const custom_schema = `
 version: 3

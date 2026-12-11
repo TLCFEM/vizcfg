@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import SettingsDialog from './SettingsDialog';
-import { THEME_STORAGE_KEY, create_canvas_settings } from '../domain/settings';
-import { find_button } from '../test/dom';
+import SettingsDialog from '../../src/components/SettingsDialog';
+import { THEME_STORAGE_KEY, create_canvas_settings } from '../../src/domain/settings';
+import { find_button } from '../support/dom';
 
 const disposers: Array<() => void> = [];
 

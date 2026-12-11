@@ -8,10 +8,10 @@ import {
     generate_nested_config,
     nested_config_to_yaml,
     parse_pipeline_config,
-} from './config';
-import { make_edge, make_node, make_type } from '../test/factories';
-import { ObjectTypeRegistry, parse_pipeline_schema } from './object-type';
-import pal_schema_source from '../examples/pal-schema.yaml?raw';
+} from '../../src/domain/config';
+import { make_edge, make_node, make_type } from '../support/factories';
+import { ObjectTypeRegistry, parse_pipeline_schema } from '../../src/domain/object-type';
+import pal_schema_source from '../../src/examples/pal-schema.yaml?raw';
 
 const source_type = make_type({
     type: 'source',

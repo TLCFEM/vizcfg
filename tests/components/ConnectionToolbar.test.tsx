@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import ConnectionToolbar from './ConnectionToolbar';
-import { create_connection_tool, type ConnectionMode } from '../domain/connection-tool';
-import { create_pipeline_controller } from '../domain/pipeline';
-import { require_button } from '../test/dom';
+import ConnectionToolbar from '../../src/components/ConnectionToolbar';
+import { create_connection_tool, type ConnectionMode } from '../../src/domain/connection-tool';
+import { create_pipeline_controller } from '../../src/domain/pipeline';
+import { require_button } from '../support/dom';
 
 const disposers: Array<() => void> = [];
 

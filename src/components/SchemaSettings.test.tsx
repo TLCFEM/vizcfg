@@ -43,12 +43,14 @@ describe('SchemaSettings', () => {
         expect(container.textContent).toContain('Load schema');
         expect([...select.options].map((option) => option.value)).toEqual([
             '',
+            'default',
             'metaschema',
             'pal',
             'custom',
         ]);
-        expect(select.textContent).toContain('Metaschema example');
-        expect(select.textContent).toContain('PAL example');
+        expect(select.textContent).toContain('Default schema');
+        expect(select.textContent).toContain('Metaschema');
+        expect(select.textContent).toContain('PAL schema');
         expect(select.textContent).toContain('Custom file');
         expect(file_input).not.toBeNull();
         expect(file_input?.accept).toContain('.yaml');
@@ -90,6 +92,24 @@ describe('SchemaSettings', () => {
         expect(controller.add_node('object_type', { x: 200, y: 200 })?.object_type.id).toBe(
             'object_type',
         );
+    });
+
+    it('restores the default schema when chosen from the dropdown', async () => {
+        const { container, schema } = mount();
+        schema.load_pal_example();
+        flush();
+        expect(schema.info().name).toBe('PAL search schema');
+
+        const select = schema_select(container);
+        select.value = 'default';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        flush();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        flush();
+
+        expect(schema.info().name).toBe('Default pipeline schema');
+        expect(schema.info().source).toBe('Default schema');
+        expect(select.value).toBe('');
     });
 
     it('opens the device file picker for a custom schema', () => {

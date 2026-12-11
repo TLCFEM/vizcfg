@@ -108,11 +108,11 @@ export function create_schema_controller(): SchemaController {
     }
 
     function load_metaschema_example(): SchemaLoadResult {
-        return load_text(metaschema_source, 'Metaschema example schema');
+        return load_text(metaschema_source, 'Metaschema schema');
     }
 
     function load_pal_example(): SchemaLoadResult {
-        return load_text(pal_example_source, 'PAL example schema');
+        return load_text(pal_example_source, 'PAL schema');
     }
 
     return {

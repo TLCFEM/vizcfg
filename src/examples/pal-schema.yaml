@@ -2,8 +2,8 @@
 #
 # This is a hand-curated subset of the PAL search configuration. Each object is
 # complete, but the library deliberately does not model every PAL option. Load
-# it from Settings → Object schema → "Load PAL example", or upload the file as a
-# schema. The resulting objects can be wired into a pipeline resembling
+# it from the workspace panel's Object schema control → "PAL schema", or upload
+# the file as a schema. The resulting objects can be wired into a pipeline resembling
 # peasoup2/examples/pal_search_cuda_libdedisp.yaml. Each object also declares
 # an `export` mapping so the Nested YAML mode writes the orchestrator section
 # tree used by existing PAL configurations.

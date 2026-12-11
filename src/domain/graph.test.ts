@@ -519,20 +519,16 @@ describe('auto_connect', () => {
         ]);
     });
 
-    it('attaches a sink or source dropped beyond the snap radius', () => {
+    it('does not attach a sink or source dropped beyond the snap radius', () => {
         const source = node('source', source_type, 0, 0);
         const far_sink = node('far_sink', sink_type, 2000, 0);
 
-        expect(auto_connect([source, far_sink], [], 'far_sink').map((edge) => edge.id)).toEqual([
-            'source->far_sink',
-        ]);
+        expect(auto_connect([source, far_sink], [], 'far_sink')).toEqual([]);
 
         const sink = node('sink', sink_type, 0, 0);
         const far_source = node('far_source', source_type, 2000, 0);
 
-        expect(auto_connect([sink, far_source], [], 'far_source').map((edge) => edge.id)).toEqual([
-            'far_source->sink',
-        ]);
+        expect(auto_connect([sink, far_source], [], 'far_source')).toEqual([]);
     });
 
     it('splits a full output slot to insert the new object', () => {
@@ -574,7 +570,7 @@ describe('auto_connect', () => {
         );
         const first = node('first', sink_type, 600, 200);
         const second = node('second', sink_type, 600, -200);
-        const free = node('free', source_type, 0, 800);
+        const free = node('free', source_type, 0, 200);
         const added = node('added', sink_type, 300, 0);
         const edges = [make_edge('split', 'first'), make_edge('split', 'second')];
 
@@ -608,7 +604,7 @@ describe('auto_connect', () => {
     it('skips a full downstream when adding a source', () => {
         const upper = node('upper', source_type, 0, -100);
         const lower = node('lower', source_type, 0, 100);
-        const free = node('free', map_type, 0, 800);
+        const free = node('free', map_type, 600, 200);
         const join = node('join', join_type, 600, 0);
         const added = node('added', source_type, 300, 0);
         const edges = [make_edge('upper', 'join'), make_edge('lower', 'join')];
@@ -642,6 +638,60 @@ describe('auto_connect', () => {
         const result = auto_connect([old, sink, added], edges, 'added');
 
         expect(result.map((edge) => edge.id)).toEqual(['added->sink']);
+    });
+
+    it('never replaces a link for a source dropped far from it', () => {
+        const old = node('old', source_type, 0, 0);
+        const sink = node('sink', sink_type, 600, 0);
+        const far = node('far', source_type, 3000, 0);
+        const edges = [make_edge('old', 'sink')];
+
+        expect(auto_connect([old, sink, far], edges, 'far')).toEqual(edges);
+    });
+
+    it('stays isolated when a source is dropped far from every object', () => {
+        const sink = node('sink', sink_type, 600, 0);
+        const far = node('far', source_type, 3000, 0);
+
+        expect(auto_connect([sink, far], [], 'far')).toEqual([]);
+    });
+
+    it('prefers a compatible link over a nearer incompatible one', () => {
+        const blocked_type = make_type({
+            type: 'blocked',
+            inputs: { min: 0, max: 0 },
+            outputs: { min: 0, max: 1 },
+        });
+        const allowed_type = make_type({
+            type: 'allowed',
+            inputs: { min: 0, max: 0 },
+            outputs: { min: 0, max: 1 },
+        });
+        const picky_type = make_type({
+            type: 'picky',
+            precondition: ['~blocked'],
+            inputs: { min: 1, max: 1 },
+            outputs: { min: 1, max: 1 },
+        });
+        const blocked = node('blocked', blocked_type, 0, 0);
+        const first_target = node('first_target', sink_type, 600, 0);
+        const allowed = node('allowed', allowed_type, 0, 200);
+        const second_target = node('second_target', sink_type, 600, 200);
+        const added = node('added', picky_type, 300, 0);
+        const edges = [make_edge('blocked', 'first_target'), make_edge('allowed', 'second_target')];
+
+        const result = auto_connect(
+            [blocked, first_target, allowed, second_target, added],
+            edges,
+            'added',
+        );
+
+        expect(result.map((edge) => edge.id)).toContain('blocked->first_target');
+        expect(result.map((edge) => edge.id)).toEqual([
+            'blocked->first_target',
+            'allowed->added',
+            'added->second_target',
+        ]);
     });
 
     it('replaces the incoming link nearest the drop on a full target', () => {

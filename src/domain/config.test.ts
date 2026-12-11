@@ -621,7 +621,7 @@ describe('generate_nested_config', () => {
     });
 });
 
-describe('nested export with the PAL example schema', () => {
+describe('nested export with the PAL schema', () => {
     const registry = new ObjectTypeRegistry(parse_pipeline_schema(pal_schema_source));
 
     function pal_node(id: string, type: string) {

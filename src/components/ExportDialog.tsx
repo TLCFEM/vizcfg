@@ -63,7 +63,7 @@ export default function ExportDialog(props: ExportDialogProps) {
 
     return (
         <Dialog.Root lazyMount unmountOnExit>
-            <Dialog.Trigger class="button button--primary">Export YAML</Dialog.Trigger>
+            <Dialog.Trigger class="button button--primary">Export config</Dialog.Trigger>
             <Portal>
                 <Dialog.Backdrop class="dialog-backdrop" />
                 <Dialog.Positioner class="dialog-positioner">

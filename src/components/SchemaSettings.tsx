@@ -56,7 +56,9 @@ export default function SchemaSettings(props: SchemaSettingsProps) {
         const choice = select.value;
         select.value = '';
 
-        if (choice === 'metaschema') {
+        if (choice === 'default') {
+            run_schema_load((controller) => controller.load_default());
+        } else if (choice === 'metaschema') {
             run_schema_load((controller) => controller.load_metaschema_example());
         } else if (choice === 'pal') {
             run_schema_load((controller) => controller.load_pal_example());
@@ -118,8 +120,9 @@ export default function SchemaSettings(props: SchemaSettingsProps) {
                     onChange={handle_schema_choice}
                 >
                     <option value="">Choose a source…</option>
-                    <option value="metaschema">Metaschema example</option>
-                    <option value="pal">PAL example</option>
+                    <option value="default">Default schema</option>
+                    <option value="metaschema">Metaschema</option>
+                    <option value="pal">PAL schema</option>
                     <option value="custom">Custom file…</option>
                 </select>
             </label>

@@ -1,7 +1,7 @@
 # Schema metaschema.
 #
 # This file is written in the same object-schema format it describes. Load it
-# from Settings → Object schema → "Metaschema example" to edit schema documents
+# from the workspace panel's Object schema control → "Metaschema" to edit schema documents
 # as a graph: a schema document contains object types, an object type declares
 # slot ranges, fields, link conditions, and an optional nested-export mapping.
 #

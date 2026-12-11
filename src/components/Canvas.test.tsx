@@ -176,7 +176,7 @@ describe('Canvas link rendering', () => {
         const { container, controller } = mount();
         controller.add_node('http-source', { x: 100, y: 100 });
         flush();
-        const sink = controller.add_node('console-sink', { x: 2200, y: 900 })!;
+        const sink = controller.add_node('console-sink', { x: 400, y: 200 })!;
         flush();
 
         expect(controller.edges()).toHaveLength(1);

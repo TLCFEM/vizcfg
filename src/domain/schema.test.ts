@@ -149,7 +149,7 @@ objects:
         expect(schema.status()).toBeNull();
     });
 
-    it('loads the bundled PAL example and restores the default', () => {
+    it('loads the bundled PAL schema and restores the default', () => {
         const schema = create_schema_controller();
         const pal = schema.load_pal_example();
 
@@ -183,7 +183,7 @@ objects:
             name: 'Schema metaschema',
             version: 1,
             object_count: 6,
-            source: 'Metaschema example schema',
+            source: 'Metaschema schema',
         });
 
         const registry = schema.registry();

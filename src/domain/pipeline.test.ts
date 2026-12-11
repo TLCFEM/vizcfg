@@ -188,12 +188,12 @@ describe('automatic linking and validity', () => {
         expect(counts.get(sink.id)).toEqual({ input: 1, output: 0 });
     });
 
-    it('connects a sink dropped far from the only source', () => {
+    it('leaves a sink dropped far from the only source disconnected', () => {
         const controller = create_controller();
-        const source = add(controller, 'http-source', 100, 100)!;
-        const sink = add(controller, 'console-sink', 2200, 900)!;
+        add(controller, 'http-source', 100, 100)!;
+        add(controller, 'console-sink', 2200, 900)!;
 
-        expect(controller.edges().map((edge) => edge.id)).toEqual([`${source.id}->${sink.id}`]);
+        expect(controller.edges()).toEqual([]);
     });
 
     it('reports a valid chain', () => {

@@ -415,13 +415,15 @@ export function distance(left: Point, right: Point): number {
  *    `upstream -> object -> downstream`. This is the "squeezed into the chain"
  *    case.
  * 2. Adjacency — otherwise the object links to its nearest compatible
- *    upstream/downstream neighbours, filling as many declared slots as
- *    possible. Terminal objects may connect across the whole canvas;
- *    transforms only connect within the snap radius.
+ *    upstream/downstream neighbours within the snap radius, filling as many
+ *    declared slots as possible. The same reach applies to every object type.
  * 3. Capacity — downstream targets with an empty input slot are filled first.
  *    When every reachable target is full, the existing incoming link nearest
- *    the drop gives up its slot to the new object. Links that keep an upstream
- *    neighbour connected to its existing target are always left intact.
+ *    the drop gives up its slot to the new object, but only if that link runs
+ *    within the snap radius: a far drop is treated as a new island and never
+ *    tears down a link it merely happens to be far away from. Links that keep
+ *    an upstream neighbour connected to its existing target are always left
+ *    intact.
  *
  * Every candidate edge goes through `validate_connection`, so auto-linking
  * follows exactly the same capacity, duplicate, direction, and cycle rules as
@@ -581,6 +583,12 @@ function find_insertion(
         if (!from_node.accepts_output || !to_node.accepts_input) {
             continue;
         }
+        // The upstream has to be able to feed the new object in both the
+        // branch and split cases; otherwise a nearer incompatible link would
+        // block a slightly farther compatible one.
+        if (!can_link_types(from_node.object_type, new_node.object_type)) {
+            continue;
+        }
 
         const edge_distance = distance_to_segment(
             center,
@@ -622,6 +630,7 @@ function replacement_candidates(
     edges: Edge[],
     target: PipelineNode,
     new_node: PipelineNode,
+    max_distance: number,
 ): Edge[] {
     const nodes_by_id = new Map(nodes.map((node) => [node.id, node]));
     const center = {
@@ -639,6 +648,7 @@ function replacement_candidates(
 
             return { edge, distance: link_distance };
         })
+        .filter((candidate) => candidate.distance <= max_distance)
         .sort(
             (left, right) =>
                 left.distance - right.distance || left.edge.id.localeCompare(right.edge.id),
@@ -657,8 +667,6 @@ function connect_adjacent(
     const used_upstream = new Set(
         edges.filter((edge) => edge.to === new_node.id).map((edge) => edge.from),
     );
-    const input_limit = new_node.accepts_output ? snap_radius : Number.POSITIVE_INFINITY;
-    const output_limit = new_node.accepts_input ? snap_radius : Number.POSITIVE_INFINITY;
 
     if (new_node.accepts_input) {
         const upstream = nodes
@@ -670,7 +678,7 @@ function connect_adjacent(
             .sort(compare_candidates);
 
         for (const candidate of upstream) {
-            if (candidate.distance > input_limit) {
+            if (candidate.distance > snap_radius) {
                 break;
             }
             if (input_link_count(next_edges, new_node.id) >= new_node.object_type.max_inputs) {
@@ -708,7 +716,7 @@ function connect_adjacent(
         // Empty slots come first: use every available input slot within reach
         // before evicting any existing link.
         for (const candidate of downstream) {
-            if (candidate.distance > output_limit) {
+            if (candidate.distance > snap_radius) {
                 break;
             }
             if (output_link_count(next_edges, new_node.id) >= new_node.object_type.max_outputs) {
@@ -739,9 +747,10 @@ function connect_adjacent(
         }
 
         // When every reachable slot is full, take the slot of the existing
-        // link nearest the drop instead of leaving the new object disconnected.
+        // link nearest the drop instead of leaving the new object disconnected
+        // -- but only for links the drop actually landed near.
         for (const candidate of downstream) {
-            if (candidate.distance > output_limit) {
+            if (candidate.distance > snap_radius) {
                 break;
             }
             if (output_link_count(next_edges, new_node.id) >= new_node.object_type.max_outputs) {
@@ -774,6 +783,7 @@ function connect_adjacent(
                 next_edges,
                 candidate.node,
                 new_node,
+                snap_radius,
             )) {
                 const without_replacement = next_edges.filter((edge) => edge.id !== replacement.id);
                 const with_link = add_valid_link(

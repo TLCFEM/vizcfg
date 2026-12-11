@@ -27,7 +27,7 @@ function make_controller(): PipelineController {
 
 /** Ark mounts dialog content lazily through a portal. */
 async function open(container: HTMLElement): Promise<HTMLElement> {
-    find_button(container, 'Export YAML')!.click();
+    find_button(container, 'Export config')!.click();
     flush();
 
     for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -57,7 +57,7 @@ describe('ExportDialog', () => {
     it('renders a trigger without mounting the dialog content', () => {
         const container = mount(make_controller());
 
-        expect(find_button(container, 'Export YAML')).toBeDefined();
+        expect(find_button(container, 'Export config')).toBeDefined();
         expect(document.querySelector('.dialog-content')).toBeNull();
     });
 

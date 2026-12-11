@@ -45,7 +45,7 @@ Vite listens on port `3000` and on all interfaces (`host: true`).
   and the floating panels fade out while you drag. A bottom-left cancel zone
   appears during the drag; drop there to discard the pending object.
 - **Workspace panel** — top-right and collapsible. Groups the pipeline actions
-  (Export YAML, Tidy up, Reset) with the object-schema controls: load the PAL
+  (Export config, Tidy up, Reset) with the object-schema controls: load the PAL
   example, upload a custom YAML/JSON file from the device, or restore the
   bundled default. The export dialog offers the native **Graph** document and
   a **Nested** document that follows the schema's export mapping.
@@ -124,15 +124,15 @@ Schemas can also be uploaded at runtime from the workspace panel. An upload is
 parsed and fully validated before it replaces the active library; nodes whose
 type id still exists are rebound, nodes with unknown types are removed with
 their links, and malformed documents leave the current library untouched. The
-bundled `src/examples/pal-schema.yaml` can be loaded as an example.
+bundled `src/examples/pal-schema.yaml` can be loaded from the same control.
 
 ### Schema metaschema
 
 Because the schema format is itself just a document with object types, it can
 be described in its own format. The bundled
 `src/examples/metaschema.yaml` does exactly that: load it from the workspace
-panel's Object schema control → "Metaschema example" and the palette exposes
-the constructs a schema can contain:
+panel's Object schema control → "Metaschema" and the palette exposes the
+constructs a schema can contain:
 
 - **Schema Document** — the envelope (`version`, `name`) that contains object
   types.
@@ -147,7 +147,7 @@ the constructs a schema can contain:
   property mapping.
 
 This is the metaclass/class/instance layering: the metaschema describes what a
-schema document may contain, a schema such as the PAL example declares the
+schema document may contain, a schema such as the PAL schema declares the
 object types, and a pipeline configuration instantiates those types. The
 metaschema itself round-trips through the same parser and registry as any other
 schema, so it is not a separate validation path.
@@ -165,8 +165,10 @@ palette, and reserved as the exported entry and exit identifiers.
   keeping the existing link intact; otherwise the link is split. Empty input
   slots are filled before replacing anything; when every reachable downstream
   target is full, the incoming link nearest the drop makes room for the new
-  object. A source or sink dropped farther away still attaches to the nearest
-  free port so terminal objects are not left disconnected.
+  object only when the drop lands within snapping distance of that link. A far
+  drop never removes an existing link. Every object type follows the same
+  snap-radius reach, so a far drop stays isolated instead of stealing or
+  stretching a link.
 - **Tidy up** reflows each connected group into dependency columns, then moves
   cards onto shared port centerlines. Connected cards in adjacent columns line
   up exactly where the graph permits, so horizontal links stay horizontal and

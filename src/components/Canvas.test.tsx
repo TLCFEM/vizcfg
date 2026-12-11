@@ -43,7 +43,7 @@ function mount() {
     const surface = container.querySelector<HTMLElement>('.canvas-surface')!;
     surface.getBoundingClientRect = () => rect(0, 0, 800, 600);
 
-    return { container, controller, tool };
+    return { container, controller, tool, settings, surface };
 }
 
 function drag(container: HTMLElement, type: string, client_x: number, client_y: number): void {
@@ -94,6 +94,16 @@ describe('Canvas palette drag', () => {
         drag(container, PALETTE_DRAG_END, 100, 540);
 
         expect(controller.nodes()).toHaveLength(0);
+        expect(container.querySelector('.canvas-cancel-zone')).toBeNull();
+    });
+
+    it('ignores drag movement events without a detail payload', () => {
+        const { container } = mount();
+
+        window.dispatchEvent(new CustomEvent(PALETTE_DRAG_MOVE));
+        flush();
+
+        expect(container.querySelector('.canvas-drop-overlay')).toBeNull();
         expect(container.querySelector('.canvas-cancel-zone')).toBeNull();
     });
 
@@ -254,5 +264,349 @@ describe('Canvas link rendering', () => {
         flush();
 
         expect(container.querySelectorAll('.canvas-link')).toHaveLength(0);
+    });
+});
+
+function viewport_scale(container: HTMLElement): number {
+    const transform = container.querySelector<HTMLElement>('.canvas-viewport')!.style.transform;
+    return Number(/scale\(([\d.]+)\)/.exec(transform)?.[1] ?? 'NaN');
+}
+
+function viewport_translate(container: HTMLElement): { x: number; y: number } {
+    const transform = container.querySelector<HTMLElement>('.canvas-viewport')!.style.transform;
+    const match = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
+    return { x: Number(match?.[1] ?? 'NaN'), y: Number(match?.[2] ?? 'NaN') };
+}
+
+describe('Canvas zoom and pan', () => {
+    it('zooms in and out around the pointer with the wheel', () => {
+        const { container, surface } = mount();
+        const wheel = (delta_y: number, client_x = 400, client_y = 300) => {
+            const event = new WheelEvent('wheel', {
+                bubbles: true,
+                cancelable: true,
+                deltaY: delta_y,
+                clientX: client_x,
+                clientY: client_y,
+            });
+            surface.dispatchEvent(event);
+            flush();
+            return event;
+        };
+
+        expect(viewport_scale(container)).toBe(1);
+
+        const zoom_in = wheel(-200);
+        expect(zoom_in.defaultPrevented).toBe(true);
+        expect(viewport_scale(container)).toBeGreaterThan(1);
+
+        const zoomed = viewport_scale(container);
+        wheel(200);
+        expect(viewport_scale(container)).toBeLessThan(zoomed);
+    });
+
+    it('clamps the scale to the supported range', () => {
+        const { container, surface } = mount();
+
+        for (let index = 0; index < 30; index += 1) {
+            surface.dispatchEvent(
+                new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -500 }),
+            );
+            flush();
+        }
+        expect(viewport_scale(container)).toBe(2.4);
+
+        for (let index = 0; index < 60; index += 1) {
+            surface.dispatchEvent(
+                new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 500 }),
+            );
+            flush();
+        }
+        expect(viewport_scale(container)).toBe(0.4);
+    });
+
+    it('pans the canvas by dragging the background', () => {
+        const { container, surface } = mount();
+
+        surface.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 100,
+                clientY: 100,
+                pointerId: 1,
+            }),
+        );
+        surface.dispatchEvent(
+            new PointerEvent('pointermove', {
+                bubbles: true,
+                clientX: 160,
+                clientY: 140,
+                pointerId: 1,
+            }),
+        );
+        flush();
+
+        expect(viewport_translate(container)).toEqual({ x: 60, y: 40 });
+        expect(surface.classList.contains('is-panning')).toBe(true);
+
+        surface.dispatchEvent(
+            new PointerEvent('pointerup', {
+                bubbles: true,
+                clientX: 160,
+                clientY: 140,
+                pointerId: 1,
+            }),
+        );
+        flush();
+
+        expect(surface.classList.contains('is-panning')).toBe(false);
+    });
+
+    it('ignores tiny pointer jitter before starting a pan', () => {
+        const { container, surface } = mount();
+
+        surface.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 100,
+                clientY: 100,
+                pointerId: 1,
+            }),
+        );
+        surface.dispatchEvent(
+            new PointerEvent('pointermove', {
+                bubbles: true,
+                clientX: 102,
+                clientY: 101,
+                pointerId: 1,
+            }),
+        );
+        flush();
+
+        expect(viewport_translate(container)).toEqual({ x: 0, y: 0 });
+    });
+
+    it('ignores pointer moves and releases without an active pan', () => {
+        const { container, surface } = mount();
+
+        surface.dispatchEvent(
+            new PointerEvent('pointermove', { bubbles: true, clientX: 50, clientY: 50 }),
+        );
+        surface.dispatchEvent(
+            new PointerEvent('pointerup', { bubbles: true, clientX: 50, clientY: 50 }),
+        );
+        flush();
+
+        expect(viewport_translate(container)).toEqual({ x: 0, y: 0 });
+    });
+
+    it('does not pan from a secondary button or from an object card', () => {
+        const { container, controller, surface } = mount();
+        controller.add_node('map', { x: 100, y: 100 });
+        flush();
+
+        surface.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 2,
+                clientX: 100,
+                clientY: 100,
+                pointerId: 1,
+            }),
+        );
+        surface.querySelector('.node-card')!.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 100,
+                clientY: 100,
+                pointerId: 2,
+            }),
+        );
+        surface.dispatchEvent(
+            new PointerEvent('pointermove', {
+                bubbles: true,
+                clientX: 150,
+                clientY: 150,
+                pointerId: 1,
+            }),
+        );
+        flush();
+
+        expect(viewport_translate(container)).toEqual({ x: 0, y: 0 });
+    });
+
+    it('suppresses the click that follows a pan', () => {
+        const { controller, surface } = mount();
+        const node = controller.add_node('map', { x: 100, y: 100 })!;
+        flush();
+        expect(controller.selected_id()).toBe(node.id);
+
+        surface.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 100,
+                clientY: 100,
+                pointerId: 1,
+            }),
+        );
+        surface.dispatchEvent(
+            new PointerEvent('pointermove', {
+                bubbles: true,
+                clientX: 160,
+                clientY: 140,
+                pointerId: 1,
+            }),
+        );
+        surface.dispatchEvent(
+            new PointerEvent('pointerup', {
+                bubbles: true,
+                clientX: 160,
+                clientY: 140,
+                pointerId: 1,
+            }),
+        );
+        surface.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        flush();
+
+        expect(controller.selected_id()).toBe(node.id);
+
+        surface.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        flush();
+
+        expect(controller.selected_id()).toBeNull();
+    });
+});
+
+describe('Canvas HTML5 drag and drop', () => {
+    function drag_event(
+        type: string,
+        options: { client_x?: number; client_y?: number; data?: Map<string, string> } = {},
+    ): Event {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(event, {
+            clientX: options.client_x ?? 0,
+            clientY: options.client_y ?? 0,
+            dataTransfer: {
+                dropEffect: 'none',
+                getData: (mime: string) => options.data?.get(mime) ?? '',
+                setData: () => {},
+            },
+        });
+        return event;
+    }
+
+    it('shows the drop overlay while dragging over the canvas', () => {
+        const { container, surface } = mount();
+
+        surface.dispatchEvent(drag_event('dragover'));
+        flush();
+
+        expect(container.querySelector('.canvas-drop-overlay')).not.toBeNull();
+        expect(surface.classList.contains('is-drop-target')).toBe(true);
+    });
+
+    it('hides the overlay when the drag leaves the surface', () => {
+        const { container, surface } = mount();
+
+        surface.dispatchEvent(drag_event('dragover'));
+        flush();
+        surface.dispatchEvent(drag_event('dragleave'));
+        flush();
+
+        expect(container.querySelector('.canvas-drop-overlay')).toBeNull();
+        expect(surface.classList.contains('is-drop-target')).toBe(false);
+    });
+
+    it('adds an object dropped with the custom MIME type', () => {
+        const { container, controller, surface } = mount();
+        const data = new Map([['application/x-pipeline-object-type', 'map']]);
+
+        surface.dispatchEvent(drag_event('drop', { client_x: 400, client_y: 300, data }));
+        flush();
+
+        expect(controller.nodes()).toHaveLength(1);
+        expect(controller.nodes()[0].object_type.id).toBe('map');
+        expect(container.querySelector('.canvas-drop-overlay')).toBeNull();
+    });
+
+    it('ignores a drop without usable drag data', () => {
+        const { controller, surface } = mount();
+
+        surface.dispatchEvent(drag_event('drop', { client_x: 400, client_y: 300 }));
+        flush();
+
+        expect(controller.nodes()).toHaveLength(0);
+    });
+
+    it('ignores a drop event without a data transfer', () => {
+        const { controller, surface } = mount();
+
+        surface.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
+        flush();
+
+        expect(controller.nodes()).toHaveLength(0);
+    });
+});
+
+describe('Canvas link selection', () => {
+    it('shows a delete button for the selected link and removes it', () => {
+        const { container, controller, tool } = mount();
+        const left = controller.add_node('map', { x: 0, y: 0 })!;
+        flush();
+        const right = controller.add_node('map', { x: 1200, y: 0 })!;
+        flush();
+        controller.add_link(left.id, right.id);
+        flush();
+
+        tool.handle_edge_click(controller.edges()[0].id);
+        flush();
+
+        const delete_button = container.querySelector<HTMLButtonElement>('.link-delete');
+        expect(delete_button).not.toBeNull();
+        expect(delete_button?.getAttribute('aria-label')).toBe('Delete link');
+
+        delete_button!.click();
+        flush();
+
+        expect(controller.edges()).toHaveLength(0);
+        expect(container.querySelector('.link-delete')).toBeNull();
+    });
+});
+
+describe('Canvas snapping', () => {
+    it('snaps moved objects to the grid when snapping is enabled', () => {
+        const { container, controller, settings } = mount();
+        settings.set_snap_to_grid(true);
+        flush();
+        const node = controller.add_node('map', { x: 100, y: 100 })!;
+        flush();
+
+        const header = container.querySelector<HTMLElement>('.node-card__header')!;
+        header.dispatchEvent(
+            new PointerEvent('pointerdown', {
+                bubbles: true,
+                button: 0,
+                clientX: 0,
+                clientY: 0,
+                pointerId: 1,
+            }),
+        );
+        header.dispatchEvent(
+            new PointerEvent('pointermove', {
+                bubbles: true,
+                clientX: 37,
+                clientY: 50,
+                pointerId: 1,
+            }),
+        );
+        flush();
+
+        const moved = controller.node_by_id(node.id)!;
+        expect(moved.position.x % 24).toBe(0);
+        expect(moved.position.y % 24).toBe(0);
     });
 });

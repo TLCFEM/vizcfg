@@ -150,6 +150,56 @@ objects:
         expect(container.textContent).toContain('1 object removed');
     });
 
+    it('loads a schema without touching a canvas when no controller is given', async () => {
+        const schema = create_schema_controller();
+        const container = document.createElement('div');
+        document.body.append(container);
+        disposers.push(render(() => <SchemaSettings schema={schema} />, container));
+        flush();
+
+        const select = schema_select(container);
+        select.value = 'pal';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        flush();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        flush();
+
+        expect(schema.info().name).toBe('PAL search schema');
+        expect(container.textContent).not.toContain('Canvas updated');
+    });
+
+    it('does nothing when the file picker reports no file', async () => {
+        const { container, schema } = mount();
+        const before = schema.registry();
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+        Object.defineProperty(input, 'files', { configurable: true, value: [] });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        flush();
+
+        expect(schema.registry()).toBe(before);
+        expect(container.textContent).not.toContain('Could not read');
+    });
+
+    it('reports a file that cannot be read', async () => {
+        const { container, schema } = mount();
+        const before = schema.registry();
+        const file = new File(['ignored'], 'unreadable.yaml');
+        Object.defineProperty(file, 'text', {
+            value: () => Promise.reject(new Error('disk error')),
+        });
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+        Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        flush();
+
+        expect(container.textContent).toContain('Could not read unreadable.yaml.');
+        expect(schema.registry()).toBe(before);
+    });
+
     it('shows a parse error without replacing the library', async () => {
         const { container, schema } = mount();
         const before = schema.registry();

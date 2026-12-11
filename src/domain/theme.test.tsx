@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { createSignal, flush } from 'solid-js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createRoot, createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { THEME_COLORS, create_theme, resolve_theme } from './theme';
 import type { ThemePreference } from './settings';
@@ -76,5 +76,66 @@ describe('create_theme', () => {
 
         expect(document.documentElement.dataset.theme).toBe(media_matches ? 'dark' : 'light');
         expect(mounted.container.textContent).toBe(media_matches ? 'dark' : 'light');
+    });
+
+    it('follows system appearance changes while the preference is system', () => {
+        const listeners = new Set<(event: { matches: boolean }) => void>();
+        const media = {
+            matches: false,
+            addEventListener: (_: string, listener: (event: { matches: boolean }) => void) =>
+                listeners.add(listener),
+            removeEventListener: (_: string, listener: (event: { matches: boolean }) => void) =>
+                listeners.delete(listener),
+        };
+        const original = window.matchMedia;
+        window.matchMedia = (() => media) as unknown as typeof window.matchMedia;
+
+        try {
+            const mounted = mount('system');
+            expect(mounted.container.textContent).toBe('light');
+
+            media.matches = true;
+            for (const listener of listeners) {
+                listener({ matches: true });
+            }
+            flush();
+
+            expect(mounted.container.textContent).toBe('dark');
+            expect(document.documentElement.dataset.theme).toBe('dark');
+        } finally {
+            window.matchMedia = original;
+        }
+    });
+
+    it('defaults to dark when matchMedia is unavailable', () => {
+        const original = window.matchMedia;
+        // The fallback reads window.matchMedia at call time.
+        window.matchMedia = undefined as unknown as typeof window.matchMedia;
+
+        try {
+            const mounted = mount('system');
+
+            expect(mounted.container.textContent).toBe('dark');
+            expect(document.documentElement.dataset.theme).toBe('dark');
+        } finally {
+            window.matchMedia = original;
+        }
+    });
+
+    it('resolves the theme but skips document updates when there is no document', () => {
+        let resolved: (() => string) | undefined;
+        vi.stubGlobal('document', undefined);
+        try {
+            const dispose = createRoot((dispose_root) => {
+                resolved = create_theme(() => 'dark');
+                flush();
+                return dispose_root;
+            });
+
+            expect(resolved?.()).toBe('dark');
+            dispose();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });

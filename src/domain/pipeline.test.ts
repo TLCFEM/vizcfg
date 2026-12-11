@@ -810,6 +810,35 @@ describe('schema reconciliation', () => {
         expect(update).toEqual({ updated: 0, removed: 0, edges_removed: 0 });
     });
 
+    it('generates ids without any crypto support', () => {
+        vi.stubGlobal('crypto', undefined);
+        try {
+            const controller = create_controller();
+            const node = controller.add_node('map', { x: 0, y: 0 })!;
+
+            expect(node.id).toMatch(/^map-[0-9a-f]{8}$/);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('generates ids from getRandomValues when randomUUID is missing', () => {
+        vi.stubGlobal('crypto', {
+            getRandomValues: (bytes: Uint8Array) => {
+                bytes.set([0xde, 0xad, 0xbe, 0xef]);
+                return bytes;
+            },
+        });
+        try {
+            const controller = create_controller();
+            const node = controller.add_node('map', { x: 0, y: 0 })!;
+
+            expect(node.id).toBe('map-deadbeef');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('uses the registry accessor for nodes added after a schema swap', () => {
         const [registry, set_registry] = createSignal(object_type_registry);
         // Tests read the active registry outside a reactive owner on purpose.

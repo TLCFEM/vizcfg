@@ -1,34 +1,33 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import ExportDialog from './ExportDialog';
-import { create_pipeline_controller } from '../domain/pipeline';
-import { ObjectTypeRegistry, parse_pipeline_schema } from '../domain/object-type';
-import pal_schema_source from '../examples/pal-schema.yaml?raw';
+import { create_pipeline_controller, type PipelineController } from '../domain/pipeline';
+import { find_button } from '../test/dom';
 
 const disposers: Array<() => void> = [];
 
-function mount() {
-    const registry = new ObjectTypeRegistry(parse_pipeline_schema(pal_schema_source));
-    const controller = create_pipeline_controller(registry);
-    controller.add_node('input_stream', { x: 200, y: 200 });
+function mount(controller: PipelineController) {
     const container = document.createElement('div');
     document.body.append(container);
     disposers.push(render(() => <ExportDialog controller={controller} />, container));
     flush();
 
-    return { container };
+    return container;
 }
 
-afterEach(() => {
-    for (const dispose of disposers.splice(0)) {
-        dispose();
-    }
-    document.body.innerHTML = '';
-});
+function make_controller(): PipelineController {
+    const controller = create_pipeline_controller();
+    controller.set_pipeline_name('Demo pipeline');
+    controller.add_node('map', { x: 0, y: 0 });
+    flush();
 
+    return controller;
+}
+
+/** Ark mounts dialog content lazily through a portal. */
 async function open(container: HTMLElement): Promise<HTMLElement> {
-    container.querySelector('button')!.click();
+    find_button(container, 'Export YAML')!.click();
     flush();
 
     for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -45,27 +44,137 @@ async function open(container: HTMLElement): Promise<HTMLElement> {
     throw new Error('Export dialog did not open.');
 }
 
+afterEach(() => {
+    for (const dispose of disposers.splice(0)) {
+        dispose();
+    }
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
+
 describe('ExportDialog', () => {
-    it('offers graph and nested modes and previews the selection', async () => {
-        const { container } = mount();
+    it('renders a trigger without mounting the dialog content', () => {
+        const container = mount(make_controller());
+
+        expect(find_button(container, 'Export YAML')).toBeDefined();
+        expect(document.querySelector('.dialog-content')).toBeNull();
+    });
+
+    it('shows the generated graph YAML by default', async () => {
+        const controller = make_controller();
+        const container = mount(controller);
         const dialog = await open(container);
-        const radios = [...dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+        const code = dialog.querySelector('.dialog-code')?.textContent;
 
-        expect(dialog.textContent).toContain('Graph');
-        expect(dialog.textContent).toContain('Nested');
-        expect(radios).toHaveLength(2);
-        expect(radios[0].checked).toBe(true);
+        expect(dialog.textContent).toContain('Generated configuration');
+        expect(code).toContain('name: Demo pipeline');
+        expect(code).toContain('nodes:');
+        expect(code).toContain('edges:');
+        expect(
+            dialog.querySelector<HTMLInputElement>('input[name="export-format"]:checked')?.value,
+        ).toBe('graph');
+    });
 
-        const preview = dialog.querySelector('.dialog-code')!;
-        expect(preview.textContent).toContain('nodes:');
-        expect(preview.textContent).not.toContain('search_orchestrator:');
+    it('offers both export modes with descriptions', async () => {
+        const container = mount(make_controller());
+        const dialog = await open(container);
 
-        radios[1].checked = true;
-        radios[1].dispatchEvent(new Event('change', { bubbles: true }));
+        expect(dialog.textContent).toContain('Export mode');
+        expect(dialog.textContent).toContain('Flat nodes and edges');
+        expect(dialog.textContent).toContain('Nested sections for existing configuration layouts');
+        expect(dialog.querySelectorAll('input[name="export-format"]')).toHaveLength(2);
+    });
+
+    it('switches to the nested document shape', async () => {
+        const container = mount(make_controller());
+        const dialog = await open(container);
+        const nested = dialog.querySelector<HTMLInputElement>(
+            'input[name="export-format"][value="nested"]',
+        )!;
+
+        nested.checked = true;
+        nested.dispatchEvent(new Event('change', { bubbles: true }));
         flush();
 
-        expect(preview.textContent).toContain('search_orchestrator:');
-        expect(preview.textContent).toContain('input_stream:');
+        const code = dialog.querySelector('.dialog-code')?.textContent;
+        expect(code).toContain('map:');
+        expect(code).not.toContain('nodes:');
         expect(dialog.textContent).toContain('Download pipeline-nested.yaml');
+    });
+
+    it('copies the YAML to the clipboard and confirms it', async () => {
+        const write_text = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: write_text },
+        });
+        const container = mount(make_controller());
+        const dialog = await open(container);
+
+        find_button(dialog, 'Copy YAML')!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        flush();
+
+        expect(write_text).toHaveBeenCalledTimes(1);
+        expect(write_text.mock.calls[0][0]).toContain('name: Demo pipeline');
+        expect(find_button(dialog, 'Copied')).toBeDefined();
+    });
+
+    it('restarts the copied confirmation when copying again', async () => {
+        const write_text = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: write_text },
+        });
+        const container = mount(make_controller());
+        const dialog = await open(container);
+
+        find_button(dialog, 'Copy YAML')!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        flush();
+        find_button(dialog, 'Copied')!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        flush();
+
+        expect(write_text).toHaveBeenCalledTimes(2);
+        expect(find_button(dialog, 'Copied')).toBeDefined();
+    });
+
+    it('stays quiet when the clipboard rejects', async () => {
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+        });
+        const container = mount(make_controller());
+        const dialog = await open(container);
+
+        find_button(dialog, 'Copy YAML')!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        flush();
+
+        expect(find_button(dialog, 'Copy YAML')).toBeDefined();
+        expect(find_button(dialog, 'Copied')).toBeUndefined();
+    });
+
+    it('downloads the YAML as a file and revokes the object URL', async () => {
+        const create_object_url = vi.fn().mockReturnValue('blob:demo');
+        const revoke_object_url = vi.fn();
+        vi.stubGlobal('URL', {
+            ...URL,
+            createObjectURL: create_object_url,
+            revokeObjectURL: revoke_object_url,
+        });
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        const container = mount(make_controller());
+        const dialog = await open(container);
+
+        find_button(dialog, 'Download pipeline.yaml')!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(create_object_url).toHaveBeenCalledTimes(1);
+        expect(create_object_url.mock.calls[0][0]).toBeInstanceOf(Blob);
+        expect(click).toHaveBeenCalledTimes(1);
+        expect(revoke_object_url).toHaveBeenCalledWith('blob:demo');
     });
 });

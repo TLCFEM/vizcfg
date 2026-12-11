@@ -128,6 +128,27 @@ objects:
         expect(result.message).toContain('does not declare any objects');
     });
 
+    it('clears status and error messages', () => {
+        const schema = create_schema_controller();
+
+        schema.load_text('objects: nope\n', 'broken.yaml');
+        flush();
+        expect(schema.error()).not.toBeNull();
+
+        schema.clear_status();
+        flush();
+        expect(schema.error()).toBeNull();
+        expect(schema.status()).toBeNull();
+
+        schema.load_text(custom_schema, 'custom.yaml');
+        flush();
+        expect(schema.status()).not.toBeNull();
+
+        schema.clear_status();
+        flush();
+        expect(schema.status()).toBeNull();
+    });
+
     it('loads the bundled PAL example and restores the default', () => {
         const schema = create_schema_controller();
         const pal = schema.load_pal_example();

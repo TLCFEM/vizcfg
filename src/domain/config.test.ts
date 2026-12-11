@@ -197,6 +197,80 @@ edges: []
         );
     });
 
+    it('rejects unsupported versions', () => {
+        expect(() => parse_pipeline_config('version: 2\nnodes: []\nedges: []', 'v2.yaml')).toThrow(
+            'Pipeline v2.yaml must use version 1.',
+        );
+    });
+
+    it('rejects nodes that are not mappings', () => {
+        expect(() =>
+            parse_pipeline_config('nodes:\n    - just-a-string\nedges: []', 'nodes.yaml'),
+        ).toThrow('Node 1 in nodes.yaml must be an object.');
+    });
+
+    it('rejects nodes without an id or type', () => {
+        expect(() =>
+            parse_pipeline_config('nodes:\n    - type: map\nedges: []', 'id.yaml'),
+        ).toThrow('Pipeline id.yaml needs a non-empty "id".');
+        expect(() =>
+            parse_pipeline_config('nodes:\n    - id: map-1\nedges: []', 'type.yaml'),
+        ).toThrow('Pipeline type.yaml needs a non-empty "type".');
+    });
+
+    it('rejects non-mapping node properties', () => {
+        expect(() =>
+            parse_pipeline_config(
+                'nodes:\n    - id: map-1\n      type: map\n      properties: nope\nedges: []',
+                'props.yaml',
+            ),
+        ).toThrow('Properties of node "map-1" in props.yaml must be an object.');
+    });
+
+    it('rejects edges that are not mappings', () => {
+        expect(() =>
+            parse_pipeline_config(
+                'nodes:\n    - id: a\n      type: map\nedges:\n    - nope',
+                'edges.yaml',
+            ),
+        ).toThrow('Edge 1 in edges.yaml must be an object.');
+    });
+
+    it('rejects edges without endpoints', () => {
+        expect(() =>
+            parse_pipeline_config(
+                'nodes:\n    - id: a\n      type: map\nedges:\n    - to: a',
+                'from.yaml',
+            ),
+        ).toThrow('Pipeline from.yaml needs a non-empty "from".');
+        expect(() =>
+            parse_pipeline_config(
+                'nodes:\n    - id: a\n      type: map\nedges:\n    - from: a',
+                'to.yaml',
+            ),
+        ).toThrow('Pipeline to.yaml needs a non-empty "to".');
+    });
+
+    it('rejects duplicate edges', () => {
+        expect(() =>
+            parse_pipeline_config(
+                `
+nodes:
+    - id: a
+      type: map
+    - id: b
+      type: map
+edges:
+    - from: a
+      to: b
+    - from: a
+      to: b
+`,
+                'dupe.yaml',
+            ),
+        ).toThrow('Duplicate edge a -> b in dupe.yaml.');
+    });
+
     it('rejects duplicate ids and dangling edges', () => {
         expect(() =>
             parse_pipeline_config(
@@ -338,6 +412,82 @@ describe('generate_nested_config', () => {
         );
 
         expect(generate_nested_config([builtin, omitted], [])).toEqual({});
+    });
+
+    it('merges a section that a child path created first', () => {
+        const child_type = make_type({
+            type: 'child',
+            export: {
+                path: 'section.leaf',
+                properties: {
+                    shared: 'shared.from_child',
+                    child_only: 'child_only',
+                },
+            },
+            optional: [
+                { name: 'shared', type: 'string' },
+                { name: 'child_only', type: 'string' },
+            ],
+        });
+        const owner_type = make_type({
+            type: 'owner',
+            export: {
+                path: 'section',
+                properties: {
+                    leaf: 'leaf.from_owner',
+                    owner_only: 'owner_only',
+                },
+            },
+            optional: [
+                { name: 'leaf', type: 'string' },
+                { name: 'owner_only', type: 'string' },
+            ],
+        });
+
+        const child = make_node(
+            'child-1',
+            child_type,
+            { x: 0, y: 0 },
+            {
+                shared: 'child',
+                child_only: 'only child',
+            },
+        );
+        const owner = make_node(
+            'owner-1',
+            owner_type,
+            { x: 100, y: 0 },
+            {
+                leaf: 'owner',
+                owner_only: 'only owner',
+            },
+        );
+
+        expect(generate_nested_config([child, owner], [])).toEqual({
+            section: {
+                leaf: {
+                    shared: { from_child: 'child' },
+                    child_only: 'only child',
+                    from_owner: 'owner',
+                },
+                owner_only: 'only owner',
+            },
+        });
+    });
+
+    it('turns a second owner of the same exact path into a list', () => {
+        const owner_type = make_type({
+            type: 'owner',
+            export: { path: 'section' },
+            optional: [{ name: 'name', type: 'string' }],
+        });
+        const first = make_node('owner-1', owner_type, { x: 0, y: 0 }, { name: 'first' });
+        const second = make_node('owner-2', owner_type, { x: 100, y: 0 }, { name: 'second' });
+        const third = make_node('owner-3', owner_type, { x: 200, y: 0 }, { name: 'third' });
+
+        expect(generate_nested_config([first, second, third], [])).toEqual({
+            section: [{ name: 'first' }, { name: 'second' }, { name: 'third' }],
+        });
     });
 
     it('serializes nested YAML with four-space indentation', () => {

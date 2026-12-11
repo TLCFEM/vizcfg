@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import {
     GRID_SIZE,
@@ -95,6 +95,57 @@ describe('canvas settings', () => {
         localStorage.setItem(THEME_STORAGE_KEY, 'dark');
 
         expect(create_canvas_settings().theme()).toBe('dark');
+    });
+
+    it('ignores an unrecognized stored theme', () => {
+        localStorage.setItem(THEME_STORAGE_KEY, 'purple');
+
+        expect(create_canvas_settings().theme()).toBe('system');
+    });
+
+    it('falls back to system when storage is unavailable', () => {
+        vi.stubGlobal('localStorage', undefined);
+        try {
+            const settings = create_canvas_settings();
+
+            expect(settings.theme()).toBe('system');
+            expect(() => settings.set_theme('light')).not.toThrow();
+            flush();
+            expect(settings.theme()).toBe('light');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('survives a storage read that throws', () => {
+        vi.stubGlobal('localStorage', {
+            getItem: () => {
+                throw new Error('blocked');
+            },
+        });
+        try {
+            expect(create_canvas_settings().theme()).toBe('system');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('survives a storage write that throws', () => {
+        vi.stubGlobal('localStorage', {
+            getItem: () => null,
+            setItem: () => {
+                throw new Error('blocked');
+            },
+        });
+        try {
+            const settings = create_canvas_settings();
+
+            expect(() => settings.set_theme('dark')).not.toThrow();
+            flush();
+            expect(settings.theme()).toBe('dark');
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('keeps the toggles independent of each other', () => {

@@ -1045,3 +1045,98 @@ describe('distance', () => {
         expect(distance({ x: 2, y: 2 }, { x: 2, y: 2 })).toBe(0);
     });
 });
+
+describe('additional port and layout edge cases', () => {
+    it('breaks port-order ties by edge id when endpoints share a position', () => {
+        const split = node('split', split_type, 0, 0);
+        const first = node('first', map_type, 400, 100);
+        const second = node('second', map_type, 400, 100);
+        const edges = [make_edge('split', 'second'), make_edge('split', 'first')];
+        const ports = resolve_edge_ports(edges, [split, first, second]);
+
+        expect(ports.size).toBe(2);
+        expect(ports.get('split->first')!.from.y).toBeLessThan(ports.get('split->second')!.from.y);
+    });
+
+    it('orders shared fan-in slots deterministically too', () => {
+        const target = node('target', join_type, 400, 0);
+        const first = node('first', source_type, 100, 50);
+        const second = node('second', source_type, 100, 50);
+        const edges = [make_edge('second', 'target'), make_edge('first', 'target')];
+        const ports = resolve_edge_ports(edges, [target, first, second]);
+
+        expect(ports.get('first->target')!.to.y).toBeLessThan(ports.get('second->target')!.to.y);
+    });
+
+    it('cascades pushes to the left through a crowded row', () => {
+        const anchor = node('anchor', map_type, 300, 0);
+        const near = node('near', map_type, 250, 0);
+        const far = node('far', map_type, 0, 0);
+        const result = make_room_for_node([far, near, anchor], 'anchor');
+        const by_id = new Map(result.map((current) => [current.id, current.position.x]));
+
+        expect(by_id.get('anchor')).toBe(300);
+        expect(by_id.get('near')).toBe(300 - 56 - PIPELINE_NODE_WIDTH);
+        expect(by_id.get('far')).toBeLessThan(by_id.get('near')! - PIPELINE_NODE_WIDTH);
+    });
+
+    it('sorts several colliders on both sides before pushing', () => {
+        const anchor = node('anchor', map_type, 300, 0);
+        const left_far = node('left-far', map_type, 0, 0);
+        const left_near = node('left-near', map_type, 250, 0);
+        const right_near = node('right-near', map_type, 350, 0);
+        const right_far = node('right-far', map_type, 500, 0);
+        const result = make_room_for_node(
+            [left_far, left_near, anchor, right_near, right_far],
+            'anchor',
+        );
+        const by_id = new Map(result.map((current) => [current.id, current.position.x]));
+
+        expect(by_id.get('anchor')).toBe(300);
+        expect(by_id.get('left-near')).toBeLessThan(300);
+        expect(by_id.get('left-far')).toBeLessThan(by_id.get('left-near')!);
+        expect(by_id.get('right-near')).toBeGreaterThan(300);
+        expect(by_id.get('right-far')).toBeGreaterThanOrEqual(by_id.get('right-near')!);
+    });
+
+    it('returns the edges unchanged when the new object has no free slot', () => {
+        const left = node('left', source_type, 0, 0);
+        const full = node('full', map_type, 300, 0);
+        const right = node('right', sink_type, 600, 0);
+        const edges = [make_edge('left', 'full'), make_edge('full', 'right')];
+
+        expect(auto_connect([left, full, right], edges, 'full')).toBe(edges);
+    });
+
+    it('measures a zero-length link segment as a point distance', () => {
+        const from = node('from', map_type, 0, 0);
+        const to = node('to', map_type, PIPELINE_NODE_WIDTH, 0);
+        const middle = node('middle', map_type, PIPELINE_NODE_WIDTH / 2, from.card_height / 2);
+        const edges = [make_edge('from', 'to')];
+        const result = auto_connect([from, to, middle], edges, 'middle');
+
+        expect(result.map((edge) => edge.id)).toEqual(['from->middle', 'middle->to']);
+    });
+
+    it('skips dangling and direction-incompatible links when looking for an insertion', () => {
+        const from = node('from', source_type, 0, 0);
+        const to = node('to', sink_type, 400, 0);
+        const middle = node('middle', map_type, 200, 0);
+        const backwards = node('backwards', sink_type, 0, 0);
+        const edges = [
+            make_edge('missing', 'backwards'),
+            make_edge('backwards', 'from'),
+            make_edge('from', 'to'),
+        ];
+        const result = auto_connect([from, to, middle, backwards], edges, 'middle');
+
+        expect(result.map((edge) => edge.id)).toContain('from->middle');
+        expect(result.map((edge) => edge.id)).toContain('middle->to');
+    });
+
+    it('ignores edges that reference unknown nodes when ordering', () => {
+        const only = node('only');
+
+        expect(topological_order([only], [make_edge('only', 'missing')])).toEqual([only]);
+    });
+});

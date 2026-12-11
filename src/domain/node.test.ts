@@ -94,6 +94,20 @@ describe('PipelineNode state', () => {
         ]);
     });
 
+    it('stringifies values that JSON cannot represent', () => {
+        const circular: Record<string, unknown> = {};
+        circular.self = circular;
+        const optional_type = make_type({
+            required: [],
+            optional: [{ name: 'extra', type: 'json' }],
+        });
+        const node = make_node('node', optional_type, { x: 0, y: 0 }, { extra: circular });
+
+        expect(node.parameters).toEqual([
+            { key: 'extra', label: 'extra', value: '[object Object]' },
+        ]);
+    });
+
     it('omits optional fields that have no configured value', () => {
         const optional_type = make_type({
             required: [],

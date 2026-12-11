@@ -7,6 +7,7 @@ import {
     create_object_type,
     load_pipeline_schema,
     object_type_registry,
+    parse_pipeline_schema,
     pipeline_schema,
     type ObjectTypeSchema,
 } from './object-type';
@@ -571,6 +572,90 @@ describe('schema validation', () => {
                 }),
             ),
         ).toThrow('Object type "test" export.properties.value.multiply must be a number.');
+    });
+
+    it('rejects a non-boolean export omit flag', () => {
+        expect(() =>
+            register(make_schema({ export: { omit: 'yes' as unknown as boolean } })),
+        ).toThrow('Object type "test" export.omit must be a boolean.');
+    });
+
+    it('rejects export properties that are not a mapping', () => {
+        expect(() =>
+            register(
+                make_schema({
+                    export: { properties: [] as unknown as Record<string, never> },
+                }),
+            ),
+        ).toThrow('Object type "test" export.properties must be a mapping.');
+    });
+
+    it('rejects export property targets that are neither paths nor mappings', () => {
+        expect(() =>
+            register(
+                make_schema({
+                    export: {
+                        properties: { value: 42 as unknown as string },
+                    },
+                }),
+            ),
+        ).toThrow('Object type "test" export.properties.value must be a path, null, or a mapping.');
+    });
+
+    it('keeps a null export path for mappings that only omit', () => {
+        const object_type = create_object_type(
+            make_schema({ export: { properties: { debug: { path: null } } } }),
+        );
+
+        expect(object_type.export_properties.get('debug')).toEqual({ path: null, multiply: 1 });
+    });
+});
+
+describe('slot shorthand and required placeholders', () => {
+    it('accepts a numeric slot shorthand', () => {
+        const object_type = create_object_type(
+            make_schema({
+                inputs: 2 as unknown as ObjectTypeSchema['inputs'],
+                outputs: 0 as unknown as ObjectTypeSchema['outputs'],
+            }),
+        );
+
+        expect(object_type.min_inputs).toBe(0);
+        expect(object_type.max_inputs).toBe(2);
+        expect(object_type.max_outputs).toBe(0);
+        expect(object_type.role).toBe('sink');
+    });
+
+    it('creates false placeholders for required booleans', () => {
+        const object_type = create_object_type(
+            make_schema({ required: [{ name: 'enabled', type: 'boolean' }] }),
+        );
+
+        expect(object_type.create_default_properties()).toEqual({ enabled: false });
+    });
+});
+
+describe('parse_pipeline_schema', () => {
+    it('wraps YAML syntax errors with the document label', () => {
+        expect(() => parse_pipeline_schema('objects: [', 'broken.yaml')).toThrow(
+            'Could not parse pipeline schema broken.yaml',
+        );
+    });
+
+    it('requires an objects array', () => {
+        expect(() => parse_pipeline_schema('name: Empty', 'empty.yaml')).toThrow(
+            'Pipeline schema empty.yaml must define an "objects" array.',
+        );
+    });
+
+    it('parses a valid document', () => {
+        const schema = parse_pipeline_schema(
+            'version: 2\nname: Demo\nobjects:\n    - type: a\n      name: A\n',
+        );
+
+        expect(schema.version).toBe(2);
+        expect(schema.name).toBe('Demo');
+        expect(schema.objects).toHaveLength(1);
     });
 });
 

@@ -82,6 +82,25 @@ describe('CanvasMenu', () => {
         expect(controller.nodes()).toHaveLength(0);
     });
 
+    it('reflows the canvas from the panel', () => {
+        const { container, controller } = mount();
+        const first = controller.add_node('map', { x: 600, y: 300 })!;
+        flush();
+        const second = controller.add_node('map', { x: 0, y: 0 })!;
+        flush();
+        controller.add_link(first.id, second.id);
+        flush();
+
+        require_button(container, 'Tidy up').click();
+        flush();
+
+        const positions = new Map(
+            controller.nodes().map((node) => [node.id, node.position] as const),
+        );
+        expect(positions.get(first.id)!.x).toBeLessThan(positions.get(second.id)!.x);
+        expect(controller.edges()).toHaveLength(1);
+    });
+
     it('opens the device file picker for a configuration upload', () => {
         const { container } = mount();
         const file_input = container.querySelector<HTMLInputElement>(

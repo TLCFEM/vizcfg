@@ -32,6 +32,17 @@ describe('tidy_layout', () => {
         expect(tidy_layout([], [])).toEqual([]);
     });
 
+    it('ignores links whose endpoints are missing', () => {
+        const placed = tidy_layout(
+            [node('a'), node('b')],
+            [make_edge('a', 'missing'), make_edge('missing', 'b')],
+        );
+
+        expect(placed.map((current) => current.id).sort()).toEqual(['a', 'b']);
+        expect(placed.every((current) => Number.isFinite(current.position.x))).toBe(true);
+        expect(placed.every((current) => Number.isFinite(current.position.y))).toBe(true);
+    });
+
     it('places an isolated node inside the layout margin', () => {
         const [placed] = tidy_layout([node('a', 0, 0)], []);
 

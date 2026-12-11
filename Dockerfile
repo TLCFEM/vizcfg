@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1-alpine AS build
+# The build runs on glibc: @solidjs/compiler only ships native bindings for
+# glibc, and its WASI fallback does not initialize under Bun on musl.
+FROM oven/bun:1-slim AS build
 
 WORKDIR /app
 

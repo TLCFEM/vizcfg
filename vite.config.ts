@@ -5,6 +5,7 @@ import { solid_two_compat_plugin } from './vite-plugin-solid2-compat.ts';
 export default defineConfig({
     plugins: [solid_two_compat_plugin(), solid({ start: true, diagnostics: true })],
     server: {
+        allowedHosts: ['drum'],
         host: true,
         port: 3000,
     },

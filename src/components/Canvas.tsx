@@ -30,7 +30,6 @@ const MAX_SCALE = 2.4;
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const PAN_THRESHOLD = 3;
 const LINK_FALLBACK_COLOR = '#53627d';
-const LINK_INVALID_COLOR = '#fb7185';
 
 interface PanState {
     pointer_id: number;
@@ -373,7 +372,6 @@ export default function Canvas(props: CanvasProps) {
                             const current = () => edge();
                             const dom_id = createUniqueId();
                             const gradient_id = () => `link-gradient-${dom_id}`;
-                            const marker_id = () => `link-arrow-${dom_id}`;
                             const selected = () => props.tool.selected_link()?.id === current().id;
                             const invalid = () =>
                                 props.controller.invalid_edge_ids().has(current().id);
@@ -420,23 +418,6 @@ export default function Canvas(props: CanvasProps) {
                                                         stop-color={node_color(current().to)}
                                                     />
                                                 </linearGradient>
-                                                <marker
-                                                    id={marker_id()}
-                                                    markerWidth="8"
-                                                    markerHeight="8"
-                                                    refX="8"
-                                                    refY="4"
-                                                    orient="auto"
-                                                >
-                                                    <path
-                                                        d="M 0 0 L 8 4 L 0 8 z"
-                                                        fill={
-                                                            invalid()
-                                                                ? LINK_INVALID_COLOR
-                                                                : node_color(current().to)
-                                                        }
-                                                    />
-                                                </marker>
                                                 <path class="canvas-link__hit" d={path()} />
                                                 <path
                                                     class={[
@@ -448,7 +429,6 @@ export default function Canvas(props: CanvasProps) {
                                                     ]}
                                                     d={path()}
                                                     stroke={`url(#${gradient_id()})`}
-                                                    marker-end={`url(#${marker_id()})`}
                                                 />
                                                 <path
                                                     class={[

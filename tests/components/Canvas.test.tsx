@@ -172,7 +172,7 @@ describe('Canvas link clicks', () => {
 });
 
 describe('Canvas link rendering', () => {
-    it('paints every link with a resolvable paint server and arrow marker', () => {
+    it('paints every link with a resolvable paint server', () => {
         const { container, controller } = mount();
         controller.add_node('http-source', { x: 100, y: 100 });
         flush();
@@ -183,15 +183,13 @@ describe('Canvas link rendering', () => {
 
         const painted = container.querySelector<SVGPathElement>('.canvas-link')!;
         const gradient = container.querySelector<SVGLinearGradientElement>('linearGradient')!;
-        const marker = container.querySelector<SVGMarkerElement>('marker')!;
 
-        // The stroke/marker attributes must reference the actual DOM ids.
+        // The stroke attribute must reference the actual DOM id.
         // Percent-encoded ids do not match their encoded attribute value, so
         // links silently lose their paint.
         expect(gradient.id).not.toContain('%');
-        expect(marker.id).not.toContain('%');
         expect(painted.getAttribute('stroke')).toBe(`url(#${gradient.id})`);
-        expect(painted.getAttribute('marker-end')).toBe(`url(#${marker.id})`);
+        expect(painted.hasAttribute('marker-end')).toBe(false);
         expect(controller.edges()[0].to).toBe(sink.id);
     });
 
@@ -209,16 +207,13 @@ describe('Canvas link rendering', () => {
         const gradient_ids = [...container.querySelectorAll('linearGradient')].map(
             (gradient) => gradient.id,
         );
-        const marker_ids = [...container.querySelectorAll('marker')].map((marker) => marker.id);
         expect(new Set(gradient_ids).size).toBe(gradient_ids.length);
-        expect(new Set(marker_ids).size).toBe(marker_ids.length);
 
         controller.remove_link(`${first.id}->${second.id}`);
         flush();
 
         expect(container.querySelectorAll('.canvas-link')).toHaveLength(1);
         expect(container.querySelectorAll('linearGradient')).toHaveLength(1);
-        expect(container.querySelectorAll('marker')).toHaveLength(1);
     });
 
     it('keeps rendered links in sync when auto-linking and deleting', () => {

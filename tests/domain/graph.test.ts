@@ -13,6 +13,7 @@ import {
     input_port,
     input_port_at,
     make_room_for_node,
+    node_obstacle,
     output_port,
     output_port_at,
     path_exists,
@@ -21,6 +22,8 @@ import {
     resolve_edge_ports,
     topological_order,
     validate_connection,
+    type EdgeObstacle,
+    type Point,
 } from '../../src/domain/graph';
 import { make_edge, make_node, make_type } from '../support/factories';
 
@@ -1086,6 +1089,153 @@ describe('edge geometry', () => {
             x: 250,
             y: 50,
         });
+    });
+});
+
+function orthogonal_segments(path: string): Array<[Point, Point]> {
+    const tokens = path.split(' ');
+    const segments: Array<[Point, Point]> = [];
+    let current: Point = { x: 0, y: 0 };
+
+    for (let index = 0; index < tokens.length;) {
+        const command = tokens[index];
+        index += 1;
+
+        if (command === 'M') {
+            current = { x: Number(tokens[index]), y: Number(tokens[index + 1]) };
+            index += 2;
+        } else if (command === 'H') {
+            const next = { x: Number(tokens[index]), y: current.y };
+            index += 1;
+            segments.push([current, next]);
+            current = next;
+        } else if (command === 'V') {
+            const next = { x: current.x, y: Number(tokens[index]) };
+            index += 1;
+            segments.push([current, next]);
+            current = next;
+        } else {
+            throw new Error(`Unexpected command ${command}`);
+        }
+    }
+
+    return segments;
+}
+
+function segment_crosses_rect(start: Point, end: Point, rect: EdgeObstacle): boolean {
+    if (start.x === end.x) {
+        const top = Math.min(start.y, end.y);
+        const bottom = Math.max(start.y, end.y);
+        return (
+            start.x > rect.left && start.x < rect.right && top < rect.bottom && bottom > rect.top
+        );
+    }
+
+    const left = Math.min(start.x, end.x);
+    const right = Math.max(start.x, end.x);
+    return start.y > rect.top && start.y < rect.bottom && left < rect.right && right > rect.left;
+}
+
+function expect_clear_of(segments: Array<[Point, Point]>, obstacles: EdgeObstacle[]): void {
+    for (const [start, end] of segments) {
+        for (const obstacle of obstacles) {
+            expect(segment_crosses_rect(start, end, obstacle)).toBe(false);
+        }
+    }
+}
+
+describe('edge routing around objects', () => {
+    const source: EdgeObstacle = { left: 500, top: 100, right: 728, bottom: 252 };
+    const target: EdgeObstacle = { left: 0, top: 100, right: 228, bottom: 252 };
+    const from = { x: source.right, y: 176 };
+    const to = { x: target.left, y: 176 };
+
+    it('describes the card rectangle including its grown height', () => {
+        const tall_type = make_type({
+            required: Array.from({ length: 8 }, (_, index) => ({
+                name: `field_${index}`,
+                type: 'text' as const,
+            })),
+        });
+        const current = make_node(
+            'tall',
+            tall_type,
+            { x: 30, y: 40 },
+            Object.fromEntries(
+                Array.from({ length: 8 }, (_, index) => [`field_${index}`, `value ${index}`]),
+            ),
+        );
+
+        expect(current.card_height).toBeGreaterThan(PIPELINE_NODE_HEIGHT);
+        expect(node_obstacle(current)).toEqual({
+            left: 30,
+            top: 40,
+            right: 30 + PIPELINE_NODE_WIDTH,
+            bottom: 40 + current.card_height,
+        });
+    });
+
+    it('keeps a clear forward link on the plain curve', () => {
+        const obstacles: EdgeObstacle[] = [{ left: 0, top: 400, right: 228, bottom: 552 }];
+
+        expect(edge_path({ x: 0, y: 0 }, { x: 400, y: 100 }, 'curved', obstacles)).toBe(
+            'M 0 0 C 168 0, 232 100, 400 100',
+        );
+    });
+
+    it('leaves right and arrives left on a backward link, clear of both cards', () => {
+        const path = edge_path(from, to, 'orthogonal', [source, target]);
+        const segments = orthogonal_segments(path);
+
+        expect_clear_of(segments, [source, target]);
+        expect(segments[0][1].x).toBeGreaterThan(from.x);
+        expect(segments[segments.length - 1][0].x).toBeLessThan(to.x);
+        expect(segments[segments.length - 1][1]).toEqual(to);
+    });
+
+    it('detours around an object sitting between a forward pair', () => {
+        const middle: EdgeObstacle = { left: 300, top: 100, right: 528, bottom: 252 };
+        const path = edge_path({ x: 228, y: 176 }, { x: 600, y: 176 }, 'orthogonal', [middle]);
+        const segments = orthogonal_segments(path);
+
+        expect_clear_of(segments, [middle]);
+        expect(segments[0][1].x).toBeGreaterThan(228);
+        expect(segments[segments.length - 1][1]).toEqual({ x: 600, y: 176 });
+    });
+
+    it('starts the rounded curve rightward and ends it leftward', () => {
+        const path = edge_path(from, to, 'curved', [source, target]);
+        const points = [...path.matchAll(/([-\d.]+) ([-\d.]+)/g)].map((match) => ({
+            x: Number(match[1]),
+            y: Number(match[2]),
+        }));
+
+        expect(points[0]).toEqual(from);
+        expect(points[1].x).toBeGreaterThan(from.x);
+        expect(points[points.length - 1]).toEqual(to);
+        expect(points[points.length - 2].x).toBeLessThan(to.x);
+    });
+
+    it('keeps the delete anchor on the routed link', () => {
+        const path = edge_path(from, to, 'orthogonal', [source, target]);
+        const midpoint = edge_midpoint(from, to, 'orthogonal', [source, target]);
+        const on_path = orthogonal_segments(path).some(([start, end]) => {
+            const length = distance(start, end);
+            const along =
+                length === 0
+                    ? 0
+                    : ((midpoint.x - start.x) * (end.x - start.x) +
+                          (midpoint.y - start.y) * (end.y - start.y)) /
+                      (length * length);
+
+            return (
+                along >= 0 &&
+                along <= 1 &&
+                Math.abs(distance(start, midpoint) + distance(midpoint, end) - length) < 1e-6
+            );
+        });
+
+        expect(on_path).toBe(true);
     });
 });
 

@@ -4,6 +4,7 @@ import type { ConnectionTool } from '../domain/connection-tool';
 import {
     edge_midpoint,
     edge_path,
+    node_obstacle,
     resolve_edge_ports,
     type LinkRouting,
     type Point,
@@ -55,6 +56,8 @@ export default function Canvas(props: CanvasProps) {
     const edge_ports = createMemo(() =>
         resolve_edge_ports(props.controller.edges(), props.controller.nodes()),
     );
+
+    const edge_obstacles = createMemo(() => props.controller.nodes().map(node_obstacle));
 
     const node_colors = createMemo(
         () =>
@@ -387,7 +390,12 @@ export default function Canvas(props: CanvasProps) {
                                                 : point.to;
                                         };
                                         const path = () =>
-                                            edge_path(ports().from, ports().to, link_routing());
+                                            edge_path(
+                                                ports().from,
+                                                ports().to,
+                                                link_routing(),
+                                                edge_obstacles(),
+                                            );
 
                                         return (
                                             <g
@@ -416,7 +424,7 @@ export default function Canvas(props: CanvasProps) {
                                                     id={marker_id()}
                                                     markerWidth="8"
                                                     markerHeight="8"
-                                                    refX="6"
+                                                    refX="8"
                                                     refY="4"
                                                     orient="auto"
                                                 >
@@ -461,7 +469,12 @@ export default function Canvas(props: CanvasProps) {
                 <Show when={selected_link_ports()}>
                     {(ports) => {
                         const midpoint = () =>
-                            edge_midpoint(ports().from, ports().to, link_routing());
+                            edge_midpoint(
+                                ports().from,
+                                ports().to,
+                                link_routing(),
+                                edge_obstacles(),
+                            );
 
                         return (
                             <button

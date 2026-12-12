@@ -915,6 +915,89 @@ export function deduplicate_edges(edges: Edge[]): Edge[] {
 export type LinkRouting = 'curved' | 'orthogonal';
 
 const ORTHOGONAL_STUB = 28;
+const ROUTE_CLEARANCE = 10;
+const ROUTE_CORNER_RADIUS = 14;
+const ROUTE_CLEARANCE_STEPS = [ROUTE_CLEARANCE, 6, 2] as const;
+const DIRECT_CURVE_STEPS = 32;
+
+/** Card rectangle of a node, used to keep links out from under objects. */
+export interface EdgeObstacle {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+
+export function node_obstacle(node: PipelineNode): EdgeObstacle {
+    return {
+        left: node.position.x,
+        top: node.position.y,
+        right: node.position.x + PIPELINE_NODE_WIDTH,
+        bottom: node.position.y + node.card_height,
+    };
+}
+
+function inflate_obstacle(obstacle: EdgeObstacle, amount: number): EdgeObstacle {
+    return {
+        left: obstacle.left - amount,
+        top: obstacle.top - amount,
+        right: obstacle.right + amount,
+        bottom: obstacle.bottom + amount,
+    };
+}
+
+function point_inside_obstacle(point: Point, obstacles: EdgeObstacle[]): boolean {
+    return obstacles.some(
+        (obstacle) =>
+            point.x > obstacle.left &&
+            point.x < obstacle.right &&
+            point.y > obstacle.top &&
+            point.y < obstacle.bottom,
+    );
+}
+
+/** True when an axis-aligned segment crosses the interior of an obstacle. */
+function segment_intersects_obstacle(start: Point, end: Point, obstacles: EdgeObstacle[]): boolean {
+    if (start.x === end.x) {
+        const top = Math.min(start.y, end.y);
+        const bottom = Math.max(start.y, end.y);
+        return obstacles.some(
+            (obstacle) =>
+                start.x > obstacle.left &&
+                start.x < obstacle.right &&
+                top < obstacle.bottom &&
+                bottom > obstacle.top,
+        );
+    }
+
+    if (start.y === end.y) {
+        const left = Math.min(start.x, end.x);
+        const right = Math.max(start.x, end.x);
+        return obstacles.some(
+            (obstacle) =>
+                start.y > obstacle.top &&
+                start.y < obstacle.bottom &&
+                left < obstacle.right &&
+                right > obstacle.left,
+        );
+    }
+
+    // Diagonal segments are only checked through point sampling.
+    return false;
+}
+
+function cubic_point(from: Point, first: Point, second: Point, to: Point, t: number): Point {
+    const inverse = 1 - t;
+    const a = inverse * inverse * inverse;
+    const b = 3 * inverse * inverse * t;
+    const c = 3 * inverse * t * t;
+    const d = t * t * t;
+
+    return {
+        x: a * from.x + b * first.x + c * second.x + d * to.x,
+        y: a * from.y + b * first.y + c * second.y + d * to.y,
+    };
+}
 
 function edge_controls(from: Point, to: Point): { first: Point; second: Point } {
     const horizontal_offset = Math.max(54, Math.abs(to.x - from.x) * 0.42);
@@ -950,7 +1033,419 @@ function orthogonal_path(from: Point, to: Point): string {
     return [`M ${from.x} ${from.y}`, `H ${mid_x}`, `V ${to.y}`, `H ${to.x}`].join(' ');
 }
 
-export function edge_path(from: Point, to: Point, routing: LinkRouting = 'curved'): string {
+/** Waypoints of the plain orthogonal path, duplicates included. */
+function orthogonal_points(from: Point, to: Point): Point[] {
+    const mid_y = (from.y + to.y) / 2;
+
+    if (to.x - from.x < ORTHOGONAL_STUB * 2) {
+        return [
+            from,
+            { x: from.x + ORTHOGONAL_STUB, y: from.y },
+            { x: from.x + ORTHOGONAL_STUB, y: mid_y },
+            { x: to.x - ORTHOGONAL_STUB, y: mid_y },
+            { x: to.x - ORTHOGONAL_STUB, y: to.y },
+            to,
+        ];
+    }
+
+    const mid_x = (from.x + to.x) / 2;
+
+    return [from, { x: mid_x, y: from.y }, { x: mid_x, y: to.y }, to];
+}
+
+/**
+ * True when the ordinary path is good enough: it must stay clear of every
+ * object card, and a curved link must also leave rightward and arrive
+ * leftward instead of looping back under the objects.
+ */
+function direct_route_is_visible(
+    from: Point,
+    to: Point,
+    routing: LinkRouting,
+    obstacles: EdgeObstacle[],
+): boolean {
+    if (routing === 'orthogonal') {
+        const points = orthogonal_points(from, to);
+
+        for (let index = 0; index + 1 < points.length; index += 1) {
+            if (segment_intersects_obstacle(points[index], points[index + 1], obstacles)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    if (to.x < from.x) {
+        return false;
+    }
+
+    const { first, second } = edge_controls(from, to);
+
+    for (let step = 0; step <= DIRECT_CURVE_STEPS; step += 1) {
+        const point = cubic_point(from, first, second, to, step / DIRECT_CURVE_STEPS);
+        if (point_inside_obstacle(point, obstacles)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function unique_sorted(values: number[]): number[] {
+    return [...new Set(values)].sort((left, right) => left - right);
+}
+
+function manhattan(left: Point, right: Point): number {
+    return Math.abs(left.x - right.x) + Math.abs(left.y - right.y);
+}
+
+class MinHeap<T> {
+    private items: T[] = [];
+
+    constructor(private readonly compare: (left: T, right: T) => number) {}
+
+    get size(): number {
+        return this.items.length;
+    }
+
+    push(item: T): void {
+        this.items.push(item);
+        let index = this.items.length - 1;
+
+        while (index > 0) {
+            const parent = (index - 1) >> 1;
+            if (this.compare(this.items[index], this.items[parent]) >= 0) {
+                break;
+            }
+            [this.items[index], this.items[parent]] = [this.items[parent], this.items[index]];
+            index = parent;
+        }
+    }
+
+    pop(): T | undefined {
+        const top = this.items[0];
+        const last = this.items.pop();
+
+        if (this.items.length > 0 && last !== undefined) {
+            this.items[0] = last;
+            let index = 0;
+
+            for (;;) {
+                const left = index * 2 + 1;
+                const right = left + 1;
+                let smallest = index;
+
+                if (
+                    left < this.items.length &&
+                    this.compare(this.items[left], this.items[smallest]) < 0
+                ) {
+                    smallest = left;
+                }
+                if (
+                    right < this.items.length &&
+                    this.compare(this.items[right], this.items[smallest]) < 0
+                ) {
+                    smallest = right;
+                }
+                if (smallest === index) {
+                    break;
+                }
+
+                [this.items[index], this.items[smallest]] = [
+                    this.items[smallest],
+                    this.items[index],
+                ];
+                index = smallest;
+            }
+        }
+
+        return top;
+    }
+}
+
+/** Drop duplicate and collinear waypoints so the rendered path stays tidy. */
+function simplify_route(points: Point[]): Point[] {
+    const result: Point[] = [];
+
+    for (const point of points) {
+        const last = result[result.length - 1];
+        if (last && last.x === point.x && last.y === point.y) {
+            continue;
+        }
+
+        result.push(point);
+
+        while (result.length >= 3) {
+            const first = result[result.length - 3];
+            const middle = result[result.length - 2];
+            const third = result[result.length - 1];
+            const collinear =
+                (first.x === middle.x && middle.x === third.x) ||
+                (first.y === middle.y && middle.y === third.y);
+            if (!collinear) {
+                break;
+            }
+            result.splice(result.length - 2, 1);
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Shortest right-angled path between two points around the given rectangles,
+ * built on the visibility graph of their boundaries. Returns undefined when
+ * the two points are not reachable without crossing an obstacle.
+ */
+function orthogonal_route(
+    start: Point,
+    end: Point,
+    obstacles: EdgeObstacle[],
+): Point[] | undefined {
+    const xs = unique_sorted([
+        start.x,
+        end.x,
+        ...obstacles.flatMap((obstacle) => [obstacle.left, obstacle.right]),
+    ]);
+    const ys = unique_sorted([
+        start.y,
+        end.y,
+        ...obstacles.flatMap((obstacle) => [obstacle.top, obstacle.bottom]),
+    ]);
+
+    const points: Point[] = [];
+    const ids = new Map<string, number>();
+    const key = (x: number, y: number): string => `${x}|${y}`;
+
+    for (const x of xs) {
+        for (const y of ys) {
+            if (!point_inside_obstacle({ x, y }, obstacles)) {
+                ids.set(key(x, y), points.length);
+                points.push({ x, y });
+            }
+        }
+    }
+
+    const start_id = ids.get(key(start.x, start.y));
+    const end_id = ids.get(key(end.x, end.y));
+    if (start_id === undefined || end_id === undefined) {
+        return undefined;
+    }
+    if (start_id === end_id) {
+        return [start];
+    }
+
+    const adjacency = points.map(() => [] as number[]);
+    const connect = (left: number, right: number): void => {
+        adjacency[left].push(right);
+        adjacency[right].push(left);
+    };
+
+    for (const x of xs) {
+        const column = ys
+            .map((y) => ids.get(key(x, y)))
+            .filter((id): id is number => id !== undefined);
+
+        for (let index = 0; index + 1 < column.length; index += 1) {
+            const first = points[column[index]];
+            const second = points[column[index + 1]];
+            if (!segment_intersects_obstacle(first, second, obstacles)) {
+                connect(column[index], column[index + 1]);
+            }
+        }
+    }
+
+    for (const y of ys) {
+        const row = xs
+            .map((x) => ids.get(key(x, y)))
+            .filter((id): id is number => id !== undefined);
+
+        for (let index = 0; index + 1 < row.length; index += 1) {
+            const first = points[row[index]];
+            const second = points[row[index + 1]];
+            if (!segment_intersects_obstacle(first, second, obstacles)) {
+                connect(row[index], row[index + 1]);
+            }
+        }
+    }
+
+    const came_from = new Map<number, number>();
+    const best = new Map<number, number>([[start_id, 0]]);
+    const open = new MinHeap<{ id: number; estimate: number }>(
+        (left, right) => left.estimate - right.estimate,
+    );
+    const closed = new Set<number>();
+
+    open.push({ id: start_id, estimate: manhattan(points[start_id], points[end_id]) });
+
+    while (open.size > 0) {
+        const current = open.pop()!;
+        if (closed.has(current.id)) {
+            continue;
+        }
+        if (current.id === end_id) {
+            break;
+        }
+        closed.add(current.id);
+
+        const current_cost = best.get(current.id) ?? Number.POSITIVE_INFINITY;
+        for (const neighbour of adjacency[current.id]) {
+            const tentative = current_cost + distance(points[current.id], points[neighbour]);
+            if (tentative < (best.get(neighbour) ?? Number.POSITIVE_INFINITY)) {
+                best.set(neighbour, tentative);
+                came_from.set(neighbour, current.id);
+                open.push({
+                    id: neighbour,
+                    estimate: tentative + manhattan(points[neighbour], points[end_id]),
+                });
+            }
+        }
+    }
+
+    if (!came_from.has(end_id)) {
+        return undefined;
+    }
+
+    const route: Point[] = [points[end_id]];
+    let current = end_id;
+    while (current !== start_id) {
+        current = came_from.get(current)!;
+        route.push(points[current]);
+    }
+    route.reverse();
+
+    return simplify_route(route);
+}
+
+/**
+ * Leave the source on its right edge and arrive on the target's left edge,
+ * routing around object cards instead of running underneath them.
+ */
+function route_around_obstacles(
+    from: Point,
+    to: Point,
+    obstacles: EdgeObstacle[],
+): Point[] | undefined {
+    for (const clearance of ROUTE_CLEARANCE_STEPS) {
+        const padded = obstacles.map((obstacle) => inflate_obstacle(obstacle, clearance));
+        const start = { x: from.x + clearance, y: from.y };
+        const end = { x: to.x - clearance, y: to.y };
+
+        if (point_inside_obstacle(start, padded) || point_inside_obstacle(end, padded)) {
+            continue;
+        }
+
+        const middle = orthogonal_route(start, end, padded);
+        if (middle) {
+            return simplify_route([from, ...middle, to]);
+        }
+    }
+
+    return undefined;
+}
+
+/** The detour waypoints for a link, or undefined when the plain path is fine. */
+function routed_points(
+    from: Point,
+    to: Point,
+    routing: LinkRouting,
+    obstacles: EdgeObstacle[],
+): Point[] | undefined {
+    if (obstacles.length === 0 || direct_route_is_visible(from, to, routing, obstacles)) {
+        return undefined;
+    }
+
+    return route_around_obstacles(from, to, obstacles);
+}
+
+function orthogonal_polyline(points: Point[]): string {
+    const commands = [`M ${points[0].x} ${points[0].y}`];
+    let previous = points[0];
+
+    for (let index = 1; index < points.length; index += 1) {
+        const point = points[index];
+        if (point.x !== previous.x) {
+            commands.push(`H ${point.x}`);
+        }
+        if (point.y !== previous.y) {
+            commands.push(`V ${point.y}`);
+        }
+        previous = point;
+    }
+
+    return commands.join(' ');
+}
+
+function rounded_polyline(points: Point[], radius: number): string {
+    if (points.length < 3) {
+        const last = points[points.length - 1];
+        return `M ${points[0].x} ${points[0].y} L ${last.x} ${last.y}`;
+    }
+
+    const commands = [`M ${points[0].x} ${points[0].y}`];
+
+    for (let index = 1; index < points.length - 1; index += 1) {
+        const previous = points[index - 1];
+        const corner = points[index];
+        const next = points[index + 1];
+        const incoming = Math.min(radius, distance(previous, corner) / 2);
+        const outgoing = Math.min(radius, distance(corner, next) / 2);
+        const before = {
+            x: corner.x + ((previous.x - corner.x) / (distance(previous, corner) || 1)) * incoming,
+            y: corner.y + ((previous.y - corner.y) / (distance(previous, corner) || 1)) * incoming,
+        };
+        const after = {
+            x: corner.x + ((next.x - corner.x) / (distance(corner, next) || 1)) * outgoing,
+            y: corner.y + ((next.y - corner.y) / (distance(corner, next) || 1)) * outgoing,
+        };
+
+        commands.push(`L ${before.x} ${before.y}`);
+        commands.push(`Q ${corner.x} ${corner.y} ${after.x} ${after.y}`);
+    }
+
+    const last = points[points.length - 1];
+    commands.push(`L ${last.x} ${last.y}`);
+
+    return commands.join(' ');
+}
+
+function polyline_midpoint(points: Point[]): Point {
+    let total = 0;
+    for (let index = 0; index + 1 < points.length; index += 1) {
+        total += distance(points[index], points[index + 1]);
+    }
+
+    let remaining = total / 2;
+    for (let index = 0; index + 1 < points.length; index += 1) {
+        const segment = distance(points[index], points[index + 1]);
+        if (remaining <= segment && segment > 0) {
+            const ratio = remaining / segment;
+            return {
+                x: points[index].x + (points[index + 1].x - points[index].x) * ratio,
+                y: points[index].y + (points[index + 1].y - points[index].y) * ratio,
+            };
+        }
+        remaining -= segment;
+    }
+
+    return points[points.length - 1];
+}
+
+export function edge_path(
+    from: Point,
+    to: Point,
+    routing: LinkRouting = 'curved',
+    obstacles: EdgeObstacle[] = [],
+): string {
+    const routed = routed_points(from, to, routing, obstacles);
+
+    if (routed) {
+        return routing === 'orthogonal'
+            ? orthogonal_polyline(routed)
+            : rounded_polyline(routed, ROUTE_CORNER_RADIUS);
+    }
+
     if (routing === 'orthogonal') {
         return orthogonal_path(from, to);
     }
@@ -961,7 +1456,18 @@ export function edge_path(from: Point, to: Point, routing: LinkRouting = 'curved
 }
 
 /** Point halfway along the link, used to anchor the delete button. */
-export function edge_midpoint(from: Point, to: Point, routing: LinkRouting = 'curved'): Point {
+export function edge_midpoint(
+    from: Point,
+    to: Point,
+    routing: LinkRouting = 'curved',
+    obstacles: EdgeObstacle[] = [],
+): Point {
+    const routed = routed_points(from, to, routing, obstacles);
+
+    if (routed) {
+        return polyline_midpoint(routed);
+    }
+
     if (routing === 'orthogonal') {
         return {
             x: (from.x + to.x) / 2,

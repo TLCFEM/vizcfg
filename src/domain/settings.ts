@@ -71,7 +71,7 @@ function store_theme(theme: ThemePreference): void {
 export function create_canvas_settings(): CanvasSettings {
     const [snap_to_grid, set_snap_to_grid] = createSignal(false);
     const [orthogonal_links, set_orthogonal_links] = createSignal(false);
-    const [animate_flow, set_animate_flow] = createSignal(false);
+    const [animate_flow, set_animate_flow] = createSignal(true);
     const [acyclic_required, set_acyclic_required] = createSignal(true);
     const [theme, set_theme] = createSignal<ThemePreference>(read_stored_theme());
 

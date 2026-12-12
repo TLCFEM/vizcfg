@@ -156,13 +156,15 @@ describe('SettingsDialog', () => {
         await open(container);
         const [, , , animate] = switches();
 
-        toggle(animate, true);
+        expect(animate.checked).toBe(true);
 
-        expect(settings.animate_flow()).toBe(true);
+        toggle(animate, false);
+
+        expect(settings.animate_flow()).toBe(false);
         expect(settings.snap_to_grid()).toBe(false);
         expect(settings.orthogonal_links()).toBe(false);
         expect(settings.acyclic_required()).toBe(true);
-        expect(switches()[3].checked).toBe(true);
+        expect(switches()[3].checked).toBe(false);
     });
 
     it('reflects settings that were already enabled', async () => {

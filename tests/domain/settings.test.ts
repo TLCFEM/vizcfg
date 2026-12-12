@@ -15,12 +15,12 @@ afterEach(() => {
 });
 
 describe('canvas settings', () => {
-    it('defaults to curved links, no snapping, and acyclic graphs', () => {
+    it('defaults to curved links, no snapping, animated flow, and acyclic graphs', () => {
         const settings = create_canvas_settings();
 
         expect(settings.snap_to_grid()).toBe(false);
         expect(settings.orthogonal_links()).toBe(false);
-        expect(settings.animate_flow()).toBe(false);
+        expect(settings.animate_flow()).toBe(true);
         expect(settings.acyclic_required()).toBe(true);
         expect(settings.theme()).toBe('system');
     });
